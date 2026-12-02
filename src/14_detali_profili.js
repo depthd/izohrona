@@ -539,7 +539,7 @@ function detRefine(src){
           const nx=x-(w>>1)+ox, ny=y-(h>>1)+oy;
           if(!inb(nx,ny)||!gf[ix(nx,ny)]||стоит[ix(nx,ny)]) ok=false; }
         if(ok){ const нов={x:x-(w>>1), y:y-(h>>1), w, h, kind:'crate',
-                          hgt:(rng()<0.45?40:64), rot:0};
+                          hgt:(rng()<0.45?40:64), rot:0, courtCover:true};
           cov.push(нов); put++; stat.fill++;
           for(let oy=0;oy<h;oy++)for(let ox=0;ox<w;ox++){
             const nx=нов.x+ox, ny=нов.y+oy; if(inb(nx,ny)) стоит[ix(nx,ny)]=1; } }

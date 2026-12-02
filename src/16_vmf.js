@@ -348,6 +348,8 @@ function buildVMF(cur){
         let h=1,ok=true; while(y+h<H&&(!maxH||h<maxH)&&ok){ for(let xx=x;xx<x+w;xx++) if(!mask[(y+h)*W+xx]||used[(y+h)*W+xx]){ok=false;break;} if(ok)h++; }
         for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)used[yy*W+xx]=1; R.push([x,y,w,h]); } }
     return R; }
+  const decor=cur.__decor={windows:0,loading:0,roofs:0,arches:0,barriers:0};
+  const emit=(...args)=>solids.push(box(...args));
   const solids=[]; const DEGEN=[]; cur.__degen=DEGEN; const BOXREG=true;
   let БОРТОВ=0;                       // сколько ящиков получили раму по рёбрам
   /* v136: выключатель отдельного эмиттера для контрфакта, см. tools/oba.py */
@@ -671,7 +673,7 @@ function buildVMF(cur){
       for(const k in wgrp){ const pr=k.split('|'), zi=+pr[0], top=+pr[1];
         for(const [x,y,w,h] of greedy(wgrp[k])){ let lf=-1e9;
           for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++){ const v=wlf[yy*W+xx]; if(v>lf) lf=v; }
-          rects.push({x:x,y:y,w:w,h:h,top:top,lf:lf,zi:zi,terr:false,cnp:false}); } }
+          rects.push({x:x,y:y,w:w,h:h,top:top,lf:lf,zi:zi,terr:false}); } }
       /* террасы выбираем ДО эмита: под террасой стена ниже на 64u, иначе настил утонет */
       let nT=0; const used=[];
       if(V70.terrace) for(const r of rects){
@@ -681,7 +683,7 @@ function buildVMF(cur){
            192x192u — нормальная терраса. На 16u это 32x32u, и террасой становится
            любой огрызок стены: отсюда странные площадки, на которые нельзя залезть.
            Порог переведён в юниты: 192x192 или 288 в длину. */
-        if(!((r.w>=cells(192)&&r.h>=cells(192))||r.w>=cells(288)||r.h>=cells(288))) continue;
+        if(Math.min(r.w,r.h)*S<192 || Math.max(r.w,r.h)*S<256) continue;
         if(r.top-64 < r.lf+384) continue;                             // под террасой стена ниже гарантии -> нельзя
         let touch=false;
         for(let y=r.y;y<r.y+r.h&&!touch;y++)for(let x=r.x;x<r.x+r.w&&!touch;x++)
@@ -690,43 +692,36 @@ function buildVMF(cur){
         if(hs7(r.x,r.y,21)%100>=45) continue;
         const apart=cells(480);   // v119: «не кучей» было 5 клеток — 480u на крупной, 80u на мелкой
         if(used.some(p=>Math.abs(p[0]-r.x)<apart&&Math.abs(p[1]-r.y)<apart)) continue;
-        r.terr=true; r.cnp=(hs7(r.x,r.y,33)%3===0 && r.w>=cells(192) && r.h>=cells(192));   // навес только над крупной террасой
+        r.terr=true;   // навес только над крупной террасой
         used.push([r.x,r.y]); nT++; }
       cur.__terr=nT;
       { let mc=1e9,mt=1e9;                                    // гарантия в числах, а не на слово
         for(const r of rects){ const c=(r.terr?r.top-64:r.top)-r.lf; if(c<mc)mc=c;
           if(r.terr&&r.top-64-r.lf<mt) mt=r.top-64-r.lf; }
         cur.__minClear=mc; cur.__minTerr=(mt>1e8?null:mt); }
-      for(const r of rects){ const mat=(r.zi===255)?BULK:ZW[r.zi]; ECOL=(r.zi===255)?"70 80 92":ZE[r.zi];
-        solids.push(box(wx(r.x),wy(r.y+r.h),baseZ, wx(r.x+r.w),wy(r.y), r.terr?r.top-64:r.top, mat)); }
-      ECOL="0 180 220";
-      if(V70.cornice){
-        /* Раньше карниз рос на 12u во все стороны. У двух соседних стен одной высоты карнизы
-           налезали друг на друга на 24u — два браша в одном объёме, отсюда ребристость.
-           Теперь вылет только с той стороны, где за стеной пол. */
-        const sf=(r,d)=>{ const n=(d<2)?r.h:r.w;
-          for(let k=0;k<n;k++){ const x=(d===0)?r.x-1:(d===1)?r.x+r.w:r.x+k;
-            const y=(d<2)?r.y+k:((d===2)?r.y-1:r.y+r.h);
-            if(x>=0&&y>=0&&x<W&&y<H&&g[y*W+x]) return 12; } return 0; };
-        for(const r of rects){ if(r.terr) continue;
-          const ac=(V79.accent&&V79.pal)?{p:matOf(r.zi===255?3:r.zi,'k'),s:UVS}:{p:DARKTRIM,s:UVS};
-          solids.push(box(wx(r.x)-sf(r,0), wy(r.y+r.h)-sf(r,3), r.top,
-                          wx(r.x+r.w)+sf(r,1), wy(r.y)+sf(r,2), r.top+24, {t:ac,w:ac,b:ac})); } }
-      { const dk={p:M_.fWood,s:UVS}, DK={t:dk,w:dk,b:dk};
-        const rl={p:M_.wMetal,s:UVS}, RL={t:rl,w:rl,b:rl};
-        const cn={p:DARKTRIM,s:UVS}, CN={t:cn,w:cn,b:cn};
-        for(const r of rects){ if(!r.terr) continue;
-          const X0=wx(r.x),X1=wx(r.x+r.w),Y0=wy(r.y+r.h),Y1=wy(r.y), d=r.top-64, T=8, RH=48;
-          solids.push(box(X0,Y0,d, X1,Y1,d+16, DK));                                   // настил
-          solids.push(box(X0,Y0,d+16, X1,Y0+T,d+16+RH, RL));                           // перила x4
-          solids.push(box(X0,Y1-T,d+16, X1,Y1,d+16+RH, RL));
-          solids.push(box(X0,Y0,d+16, X0+T,Y1,d+16+RH, RL));
-          solids.push(box(X1-T,Y0,d+16, X1,Y1,d+16+RH, RL));
-          const ph=r.cnp?152:72;
-          for(const p of [[X0,Y0],[X1-20,Y0],[X0,Y1-20],[X1-20,Y1-20]])
-            solids.push(box(p[0],p[1],d+16, p[0]+20,p[1]+20,d+16+ph, RL));              // столбики
-          if(r.cnp) solids.push(box(X0-12,Y0-12,d+168, X1+12,Y1+12,d+192, CN)); }       // навес
+      const fronts=V64.decor ? chooseFrontages(rects,W,H,S,g,SURF,OCC) : new Map();
+      const shutter={p:M_.fWood,s:UVS}, trim={p:DARKTRIM,s:UVS};
+      for(const r of rects){
+        const mat=r.zi===255?BULK:ZW[r.zi], top=r.terr?r.top-64:r.top;
+        ECOL=r.zi===255?"70 80 92":ZE[r.zi];
+        const f=fronts.get(r);
+        if(f) decor[emitFrontage(f,S,wx,wy,baseZ,top,mat,shutter,trim,emit)]++;
+        else emit(wx(r.x),wy(r.y+r.h),baseZ,wx(r.x+r.w),wy(r.y),top,mat);
+        if(!r.terr) continue;
+        // Мансарда на широком неподвижном основании. Оба ската лежат на кладке.
+        const x0=wx(r.x),x1=wx(r.x+r.w),y0=wy(r.y+r.h),y1=wy(r.y);
+        const eave=top+32, ridge=eave+Math.min(96,Math.round(Math.min(x1-x0,y1-y0)/4));
+        const roof=V70.cornice?trim:mat;
+        if(r.w>=r.h) {
+          const mid=(y0+y1)/2;
+          solids.push(wedgeY(x0,y0,top,x1,mid,eave,ridge,roof),wedgeY(x0,mid,top,x1,y1,ridge,eave,roof));
+        } else {
+          const mid=(x0+x1)/2;
+          solids.push(wedgeX(x0,y0,top,mid,y1,eave,ridge,roof),wedgeX(mid,y0,top,x1,y1,ridge,eave,roof));
+        }
+        decor.roofs++;
       }
+      ECOL="0 180 220";
     } else {
       const wgrp={};
       for(let i=0;i<W*H;i++) if(wm[i]){ const k=String(wzSm[i]); (wgrp[k]=wgrp[k]||new Uint8Array(W*H))[i]=1; }
@@ -1149,6 +1144,7 @@ function buildVMF(cur){
       if(Math.min(a.x+(a.w||1),b.x+(b.w||1))>Math.max(a.x,b.x) &&
          Math.min(a.y+(a.h||1),b.y+(b.h||1))>Math.max(a.y,b.y)) н++; }
     cur.__нахлёст=н; }
+  const cargo=storageGroups(cur.cover||[],cur.lmarks||[],S);
   const ТЕЛА=[]; let ВЛОЖ=0;          // уже напечатанные тела укрытий, для проверки вложенности
   if(cur.cover && !без('тела')) for(const c of cur.cover){ const i=c.y*W+c.x;
     /* v128. Было qz(zf) по УГЛОВОЙ клетке тела. На клине это не та высота, а на
@@ -1173,7 +1169,11 @@ function buildVMF(cur){
     for(let k=0;k<cw0;k++){ if(blk(c.x+k,c.y-1)) eN=EMB; if(blk(c.x+k,c.y+ch0)) eS=EMB; }
     const X0=wx(c.x)-eW, Y0=wy(c.y+ch0)-eS, X1=wx(c.x+cw0)+eE, Y1=wy(c.y)+eN;
     const zi=zAt(i); ECOL=ZE[zi];
-    const cmat=(V70.sky&&c.hgt==='full')?(ZW[zi]||BULK):ZC[zi];
+    // Борта обозначают тару в группе хранения. Одиночное поперечное
+    // укрытие в открытом дворе читается как каменное ограждение.
+    const barrier=V64.decor && (c.courtCover || (!cargo.has(c) && c.kind==='crate'));
+    if(barrier) decor.barriers++;
+    const cmat=barrier || (V70.sky&&c.hgt==='full') ? (ZW[zi]||BULK) : ZC[zi];
     /* v71: rboxZ крутил коробку вокруг центра, а границы брались по клетке -> повёрнутое тело
        вылезало наружу (при 45 град у 3-клеточного забора до 88u) и лезло в проход, которого
        проверка не видела. Ужимаем до вписанного размера: тело остаётся внутри своей клетки. */
@@ -1240,7 +1240,7 @@ function buildVMF(cur){
 
        Контрфакт: БЕЗ=борта. */
     let рама=null;
-    if(V140.борта && !без('борта') && !c.rot && c.kind!=='wall' && c.hgt!=='full'){
+    if(!barrier && V140.борта && !без('борта') && !c.rot && c.kind!=='wall' && c.hgt!=='full'){
       const a=Math.max(2, Math.min(V140.аМакс,
                                    Math.round(Math.min(X1-X0, Y1-Y0, top-bot)/24)));
       const Т=3*a, У=4*a, ВР=a, ВУ=2*a, И=2*a, НИЗ=2*a;
@@ -1257,7 +1257,7 @@ function buildVMF(cur){
          детектором по .vmf: первый такой детектор соврал на лабораторной карте,
          где ядро есть у каждого ящика (21 «пропажа» из 28). */
       ЯДРА.push({ядро:REG.length-1, рама:[]}); }
-    else solids.push(box(X0,Y0,bot,X1,Y1,top,cmat,'a'));
+    else solids.push(box(X0,Y0,bot,X1,Y1,top,cmat,barrier?0:'a'));
     if(рама){
       const {Т,У,ВР,ВУ,И,НИЗ,яX0,яY0,яX1,яY1,яTop}=рама;
       /* Рама — ТРИМ своей зоны: он тёмный и контрастирует с акцентом укрытия.
@@ -1525,76 +1525,12 @@ function buildVMF(cur){
       if(!any) continue;
       for(const [x,y,w,h] of greedy(tm)){ solids.push(box(wx(x),wy(y+h),rz, wx(x+w),wy(y), V70.roofslab?rz+96:CEIL, FLOORMAT));
         if(V70.roofslab&&!V72.clipLid) solids.push(box(wx(x),wy(y+h),rz+96, wx(x+w),wy(y), Math.min(CEIL,rz+96+320), PCLIP)); } } }
-  /* ====== ЛЕНДМАРКИ v58 ======
-     Игрок ориентируется не по карте, а по «я это уже видел». Два дешёвых маркера:
-     1) ПЛИТА НА РАЗВИЛКЕ — ВРОВЕНЬ с полом, отдельный материал-ключ зоны. Ходьбу не трогает,
-        лишнего уровня высоты не создаёт.
-        Ставится там, где сходятся >=3 направления и >=2 зоны: то есть ровно в точке,
-        где игрок обязан принять решение и потом вспомнить, что решал именно здесь.
-     2) КОСЯКИ ДВЕРЕЙ — вертикальные пилястры по бокам проёма, 24u прода, до 192u.
-        Проём перестаёт быть дырой в стене и становится ЧИТАЕМЫМ входом. */
   const ents2=[];
-  if(LMARK){
-    // плита развилки уже уложена вровень выше по коду (lmCell). Тут — только косяки дверей.
-    for(const d of plan.doors){ const di=d.y*W+d.x, zi=zAt(di), dft=qz(zf[di]||0);
-      /* v58.1: косяк берёт материал УКРЫТИЯ, а не ключа. Ключ (роль k) лежит в списке
-         материалов пола — косяки попадали в замер как куски пола и рождали лишний
-         уровень высоты на отметке притолоки (26 кусков на z=192 в контрольном прогоне). */
-      const km={p:matOf(zi,'c'),s:UVS}, KM={t:km,w:km,b:km}, JH=192, JT=24; ECOL=ZE[zi];
-      if(V63.arch){
-        const AT=32, DHa=(d.w===1?128:d.w===2?152:168);
-        if(без('косяки')) continue;                 // контрфакт, см. tools/oba.py
-        /* ============ v136.2. КОСЯК МЕРЯЕТ НАСТОЯЩИЙ ПРОЁМ ============
-           Косяк брал ширину из ПЛАНА (d.w клеток) и отступал внутрь по 32u с
-           каждого конца. Но слой деталей к этому времени уже сузил проём до 112u,
-           и сузил СО СЛУЧАЙНЫМ СМЕЩЕНИЕМ внутри исходного пролёта. Концы плана
-           после этого — где угодно, в том числе посреди уцелевшего прохода, и
-           косяк вставал поперёк него.
-           Контрфакт (сид 1650179089, БЕЗ=косяки): крюк по .vmf 5.74 -> 1.90,
-           пар хуже x2 пять -> ноль, растр и печать сошлись (1.85 против 1.90).
-           Тот же класс, что пилястра: декорация не спрашивала растр.
-           Теперь пролёт ищется ПО ПОЛУ: непрерывный ряд клеток с g вокруг
-           середины двери. Косяк ставится, только если после него остаётся не
-           меньше семи клеток (112u) — ровно то, во что метится слой деталей. */
-        const ПРОСВЕТ=112;
-        if(d.axis==='Y'){ const yy=d.y;
-          let a=d.x, b=d.x;
-          if(!g[yy*W+d.x]){ let f=-1;
-            for(let k=0;k<d.w;k++) if(g[yy*W+d.x+k]){ f=d.x+k; break; }
-            if(f<0) continue; a=b=f; }
-          while(a>0 && g[yy*W+a-1]) a--;
-          while(b<W-1 && g[yy*W+b+1]) b++;
-          const lo=wx(a), hi=wx(b+1);
-          const it=Math.max(0,Math.min(AT,((hi-lo)-ПРОСВЕТ)/2)), Yc=wy(d.y+1)+hc;
-          if(it>0){ solids.push(box(lo,Yc-AT/2,dft, lo+it,Yc+AT/2, dft+DHa, KM));
-                    solids.push(box(hi-it,Yc-AT/2,dft, hi,Yc+AT/2, dft+DHa, KM)); } }
-        else { const xx=d.x;
-          let a=d.y, b=d.y;
-          if(!g[d.y*W+xx]){ let f=-1;
-            for(let k=0;k<d.w;k++) if(g[(d.y+k)*W+xx]){ f=d.y+k; break; }
-            if(f<0) continue; a=b=f; }
-          while(a>0 && g[(a-1)*W+xx]) a--;
-          while(b<H-1 && g[(b+1)*W+xx]) b++;
-          const lo=wy(b+1), hi=wy(a);
-          const it=Math.max(0,Math.min(AT,((hi-lo)-ПРОСВЕТ)/2)), Xc=wx(d.x)+hc;
-          if(it>0){ solids.push(box(Xc-AT/2,lo,dft, Xc+AT/2,lo+it, dft+DHa, KM));
-                    solids.push(box(Xc-AT/2,hi-it,dft, Xc+AT/2,hi, dft+DHa, KM)); } }
-        continue; }
-      if(d.axis==='Y'){ const X0=wx(d.x), X1=wx(d.x+d.w), Yc=wy(d.y+1)+hc;
-        solids.push(box(X0-JT,Yc-12,dft, X0,Yc+12,dft+JH, KM));
-        solids.push(box(X1,Yc-12,dft, X1+JT,Yc+12,dft+JH, KM)); }
-      else { const Y0=wy(d.y+d.w), Y1=wy(d.y), Xc=wx(d.x)+hc;
-        solids.push(box(Xc-12,Y0-JT,dft, Xc+12,Y0,dft+JH, KM));
-        solids.push(box(Xc-12,Y1,dft, Xc+12,Y1+JT,dft+JH, KM)); } }
-    ECOL="0 180 220"; }
-  /* ====== v64 ДЕКОР ======
-     1) ПИЛЯСТРЫ. На длинных глухих стенах через 3 клетки — выступ 12u от пола до 176u.
-        12u меньше радиуса игрока (16u), движение не меняет, но стена перестаёт быть
-        бесконечной плоскостью и даёт точку отсчёта при беге.
-     2) ВТОРОЙ ЯРУС. На части высоких укрытий — меньший блок сверху со сдвигом.
-        Силуэт перестаёт быть кубом, укрытие читается как объект. */
-  /* v65 БРА: на каждой шестой пилястре — светильник на высоте 152u.
-     Тёплый, слабый (2600 лм), тени включены — даёт локальный акцент и ориентир. */
+  if(DOORS) for(const d of plan.doors){
+    const zi=zAt(d.y*W+d.x);
+    if(emitPassage(d,W,H,S,g,wm,SURF,rzCell,wx,wy,emit,ZW[zi]||WALLMAT,
+                   {p:DARKTRIM,s:UVS},LMARK && V63.arch && !без('косяки'))) decor.arches++;
+  }
   if(V65.sconce){
     const sm={p:M_.wMetal,s:UVS}, SM={t:sm,w:sm,b:sm}; let ns=0;
     for(let y=2;y<H-2&&ns<26;y++)for(let x=2;x<W-2&&ns<26;x++){
@@ -1645,107 +1581,15 @@ function buildVMF(cur){
         const half=BSEC>>1;
         if(x1-x0 >= y1-y0){                                 // тоннель по X -> балка вдоль Y
           const cx=wx(lx)+(S>>1);
-          solids.push(box(cx-half, wy(y1+1), rz-26, cx+half, wy(y0), rz-6, BM2));
+          solids.push(box(cx-half, wy(y1+1), rz-20, cx+half, wy(y0), rz, BM2));
         } else {                                            // тоннель по Y -> балка вдоль X
           const cy=wy(ly)-(S>>1);
-          solids.push(box(wx(x0), cy-half, rz-26, wx(x1+1), cy+half, rz-6, BM2)); }
+          solids.push(box(wx(x0), cy-half, rz-20, wx(x1+1), cy+half, rz, BM2)); }
         nb++; }
       for(const c of cells) inTun[c]=0; }
     cur.__beams=nb;
   }
-  /* v136. Контрфакт по одному эмиттеру: window.__БЕЗ='пилястры' выключает его,
-     не трогая остальное. Правило «причина не называется без контрфакта» требует
-     убрать подозреваемого и померить заново, а без такого крючка это правка
-     файла руками — то есть замер, который не повторишь. */
-  if(V64.decor && !без('пилястры')){
-    /* v122. ПИЛЯСТРЫ. Задумано: выступ 12u примерно раз в 288u стены, чтобы длинная
-       глухая плоскость перестала быть бесконечной и давала точку отсчёта при беге.
-       Написано было `%3` — «через три КЛЕТКИ». На клетке 96u это и есть 288u,
-       а на 16u — раз в 48 юнитов: вшестеро гуще, и вместо редкого выступа выходит
-       частокол вторичных стенок вдоль каждой основной. Ровно те «торчащие тонкие
-       стены»: браш 48 x 12 x 176 в статус-баре Хаммера — это она.
-       Плюс длина 80u (Y+8..Y+88) была подобрана под клетку 96u; на 16u пилястра
-       перекрывает пять клеток и налезает на соседнюю, а вычитание оставляет от
-       них осколки по 8-12u. Шаг переведён в ЮНИТЫ, длина — в долю клетки. */
-    const dm={p:M_.wRough,s:UVS}, DM={t:dm,w:dm,b:dm}, PT=12, PH=176;
-    const PSTEP=Math.max(1,Math.round(288/S));     // одна пилястра на 288 юнитов стены
-    /* v124. Вчера я перевёл длину пилястры «в долю клетки»: было Y+8..Y+88, стало
-       round(S*8/96)..round(S*88/96), то есть 14 ЮНИТОВ вместо 80. Пилястра
-       превратилась в столбик 12x14 — на карте это и увидели: «боковых стен нет,
-       остались столбы у стены». Рассуждение было неверным: 80u это архитектурный
-       размер, он не обязан масштабироваться от клетки растра. Отступы в 8u нужны
-       были, чтобы пилястра не столкнулась с соседней в той же клетке, а после
-       исправления шага соседних просто нет. Возвращаем 80u, теперь по центру
-       клетки, а не от её края — иначе на мелкой клетке пилястра съезжает вбок. */
-    const PL=40;                                   // полудлина: пилястра 80u вдоль стены
-    /* ============ v136. ПИЛЯСТРА НЕ СТАВИТСЯ В УЗКОЕ МЕСТО ============
-       Выступ 12u декоративный, но в растре он накрывает ЦЕНТР соседней клетки, и
-       для любого замера проходимости эта клетка становится стеной высотой 176u.
-       Дальше работает модель игрока 32x32: пропадает не одна клетка, а полоса
-       блоков вдоль неё. В коридоре из трёх клеток (48u) после пилястры остаётся
-       одна — и прохода нет.
-       Замер (tools/oba.py, сид 3551506459, растр и печать одной меркой):
-         как было           3254 клетки проходимы в растре и непроходимы в печати,
-                            крупнейшее пятно 1421 клетка — плент A ЦЕЛИКОМ отрезан;
-         без пилястр        1801 клетка, пятно с плентом исчезло совсем.
-       То есть один декоративный выступ отрезал сайт. Это и есть та самая
-       «забаррикадированная дорога», на которую человек показывал пальцем.
-       Условие: перед пилястрой должно остаться не меньше ЗАПАС клеток пола
-       подряд, считая от стены. Четыре клетки — это 64u, минус выступ 12u
-       остаётся 52u при ширине игрока 32u. Где уже — стена остаётся гладкой. */
-    const ЗАПАС=4;
-    const простор=(x,y,dx,dy)=>{ let k=0;
-      for(;k<ЗАПАС;k++){ const nx=x+dx*(k+1), ny=y+dy*(k+1);
-        if(nx<0||ny<0||nx>=W||ny>=H||!g[ny*W+nx]) break; }
-      return k>=ЗАПАС; };
-    /* Вторая половина той же беды: пилястра ДЛИНОЙ 80u стоит по центру клетки и
-       тянется на ±40u ВДОЛЬ стены, не спрашивая, есть ли там стена. У короткого
-       простенка — например у косяка проёма — она вылезает концом прямо в проём и
-       кладёт поперёк него плиту 12x80x176. Меряем настоящий пробег стены в обе
-       стороны и по нему укорачиваем. */
-    const пробег=(x,y,dx,dy)=>{ const ax=dx?0:1, ay=dx?1:0;   // ось вдоль стены
-      let м=99;
-      for(const s of [-1,1]){ let k=0;
-        while(k<3){ const nx=x+ax*s*(k+1), ny=y+ay*s*(k+1);
-          if(nx<0||ny<0||nx>=W||ny>=H||g[ny*W+nx]) break;      // кончилась стена
-          const fx=nx+dx, fy=ny+dy;                            // и перед ней пол
-          if(fx<0||fy<0||fx>=W||fy>=H||!g[fy*W+fx]) break;
-          k++; }
-        if(k<м) м=k; }
-      return Math.min(PL, м*S+(S>>1)); };
-    let np=0, тесно=0;
-    for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){
-      if(g[y*W+x]) continue;                       // сама клетка — стена
-      if(((x*7+y*13)%PSTEP)!==0) continue;         // раз в 288u, детерминированно
-      const ft=qz(zf[y*W+x]||0);
-      let dx=0, dy=0;
-      if(g[(y)*W+x+1]) dx=1; else if(g[(y)*W+x-1]) dx=-1;
-      else if(g[(y+1)*W+x]) dy=1; else if(g[(y-1)*W+x]) dy=-1;
-      else continue;
-      if(!простор(x,y,dx,dy)){ тесно++; continue; }
-      const pl=пробег(x,y,dx,dy);
-      if(dx>0){ const X=wx(x+1), Yc=wy(y+1)+hc;
-        solids.push(box(X,Yc-pl,ft, X+PT,Yc+pl,ft+PH, DM)); np++; }
-      else if(dx<0){ const X=wx(x), Yc=wy(y+1)+hc;
-        solids.push(box(X-PT,Yc-pl,ft, X,Yc+pl,ft+PH, DM)); np++; }
-      /* wy() убывает с ростом y: сосед y+1 лежит НИЖЕ по мировому Y, значит выступать надо
-         в минус. Было наоборот — пилястра пряталась в браше стены и давала ребристость. */
-      else if(dy>0){ const Xc=wx(x)+hc, Y=wy(y+1);
-        solids.push(box(Xc-pl,Y-PT,ft, Xc+pl,Y,ft+PH, DM)); np++; }
-      else { const Xc=wx(x)+hc, Y=wy(y);
-        solids.push(box(Xc-pl,Y,ft, Xc+pl,Y+PT,ft+PH, DM)); np++; }
-      if(np>60) break; }
-    cur.__pil=np; cur.__pilТесно=тесно;
-  }
-  // (буфер бра объявлен выше)
-  // ДВЕРНЫЕ ПРОЁМЫ (по плану): каждый вход между зонами — перемычка от 128u (дверь) / 152u (арка x2) до потолка.
-  // щель полной высоты превращается в стену с дверным проёмом — вход читается как вход.
-  if(DOORS) for(const d of plan.doors){ const di=d.y*W+d.x, dft=qz(zf[di]||0), DH=d.w===1?128:d.w===2?152:168;
-    const DTOP=V70.sky?dft+384:CEIL;
-    /* притолока: было 36..60 от края клетки 96u. Теперь — полоса 24u по ЦЕНТРУ клетки,
-       где бы этот центр ни оказался при другом размере клетки. */
-    if(d.axis==='Y') solids.push(box(wx(d.x),wy(d.y+1)+hc-12,dft+DH, wx(d.x+d.w),wy(d.y+1)+hc+12,DTOP, WALLMAT));
-    else             solids.push(box(wx(d.x)+hc-12,wy(d.y+d.w),dft+DH, wx(d.x)+hc+12,wy(d.y),DTOP, WALLMAT)); }
+  cur.__pil=0;
   // энтити
   const ents=[];
   const ent=(cls,kv,brush)=>{ const id=nid(); let b=`entity\n{\n\t"id" "${id}"\n\t"classname" "${cls}"`;
