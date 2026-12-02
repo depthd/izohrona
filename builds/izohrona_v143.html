@@ -54,6 +54,11 @@
   .pg-soob{position:absolute; left:50%; top:22%; transform:translateX(-50%); font:500 14px var(--mono); color:#fff;
     background:rgba(10,15,20,.72); padding:7px 14px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; white-space:nowrap;}
   .pg-soob.on{opacity:1;}
+  .pg-3d{touch-action:none;}
+  .pg-drag-help{position:absolute; right:12px; bottom:12px; max-width:calc(100% - 24px);
+    background:rgba(10,15,20,.85); border-radius:8px; padding:6px 10px; font:13px var(--disp); cursor:default;}
+  .pg-drag-help button{background:var(--panel2); color:var(--ink); border:1px solid var(--line2); border-radius:6px;
+    margin-left:6px; padding:5px 8px; cursor:pointer;}
   .pg-karta{position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column;
     background:rgba(5,8,11,.82); cursor:pointer;}
   .pg-karta.on{display:flex;}
@@ -8358,9 +8363,10 @@ const ПРОГУЛКА = (function(){
   /* ---- разметка ---- */
   function разметка(){
     const o = document.createElement('div'); o.id = 'progulka';
-    o.innerHTML = `<canvas class="pg-3d"></canvas><div class="pg-pricel"></div>
+    o.innerHTML = `<canvas class="pg-3d" tabindex="-1" aria-label="Вид от первого лица"></canvas><div class="pg-pricel"></div>
       <canvas class="pg-radar"></canvas><div class="pg-mesto"></div>
       <div class="pg-poz"></div><div class="pg-soob"></div>
+      <div class="pg-drag-help" hidden>Обзор — зажми левую кнопку и веди мышью <button type="button">Пауза</button></div>
       <div class="pg-karta"><canvas></canvas><div class="pg-karta-pod">щёлкни по карте — перенесёт туда · M — закрыть</div></div>
       <div class="pg-pauza">
         <b class="pg-zag">Прогулка по карте</b>
@@ -8462,42 +8468,85 @@ const ПРОГУЛКА = (function(){
     const размер = () => { R.setSize(innerWidth, innerHeight, false); кам.aspect = innerWidth / innerHeight; кам.updateProjectionMatrix(); st.грязно = true; };
     размер(); addEventListener('resize', размер);
     const пауза = o.querySelector('.pg-pauza'), карта = o.querySelector('.pg-karta'), картаЦв = карта.querySelector('canvas');
-    const захватить = () => { if(canvas.requestPointerLock) canvas.requestPointerLock(); };
-    const захват = () => { const есть = document.pointerLockElement === canvas; if(!есть) st.отпущен = performance.now();
-      пауза.style.display = есть || карта.classList.contains('on') ? 'none' : '';
-      if(есть){ карта.classList.remove('on'); st.клав = {}; }
-      o.querySelector('.pg-zag').textContent = st.начато ? 'Пауза' : 'Прогулка по карте';
-      if(есть) st.начато = true; };
+    const подсказка = o.querySelector('.pg-drag-help');
+    let режим = 'пауза', нативныйОбзор = false, жест = null;
+    const естьЗахват = () => document.pointerLockElement === canvas;
+    function переключить(новый){
+      режим = новый;
+      st.клав = {}; жест = null;
+      пауза.style.display = режим === 'пауза' ? '' : 'none';
+      карта.classList.toggle('on', режим === 'карта');
+      подсказка.hidden = режим !== 'игра' || естьЗахват();
+      if(режим === 'игра'){
+        canvas.focus({preventScroll:true});
+        o.querySelector('.pg-zag').textContent = 'Пауза';
+      }else if(естьЗахват()){
+        нативныйОбзор = false;
+        document.exitPointerLock();
+      }
+    }
+    function продолжить(){
+      переключить('игра');
+      // Перетаскивание и клавиатура работают и пока браузер решает запрос.
+      try { canvas.requestPointerLock?.()?.catch(() => {}); }
+      catch { /* Встроенный браузер может отказать синхронно. */ }
+    }
+    function захват(){
+      if(естьЗахват() && режим !== 'игра'){ document.exitPointerLock(); return; }
+      if(!естьЗахват() && нативныйОбзор){
+        st.отпущен = performance.now();
+        переключить('пауза');
+      }
+      нативныйОбзор = естьЗахват();
+      подсказка.hidden = режим !== 'игра' || нативныйОбзор;
+    }
     document.addEventListener('pointerlockchange', захват);
-    canvas.addEventListener('click', захватить);
-    o.querySelector('.pg-dalee').onclick = захватить;
+    canvas.onclick = () => { if(режим === 'пауза') продолжить(); };
+    o.querySelector('.pg-dalee').onclick = продолжить;
+    подсказка.querySelector('button').onclick = () => переключить('пауза');
     o.querySelector('.pg-vyhod').onclick = закрыть;
-    const большаяКарта = вкл => { карта.classList.toggle('on', вкл); пауза.style.display = вкл ? 'none' : '';
-      if(вкл){ if(document.pointerLockElement) document.exitPointerLock(); рисоватьРадар(картаЦв, true); } };
-    o.querySelector('.pg-kartu').onclick = () => большаяКарта(true);
+    const большаяКарта = () => { переключить('карта'); рисоватьРадар(картаЦв, true); };
+    o.querySelector('.pg-kartu').onclick = большаяКарта;
     картаЦв.addEventListener('click', e => {
       const r = картаЦв.getBoundingClientRect(), В = картаЦв.__вид;
       const [x, y] = st.радар.вМир((e.clientX - r.left - В.ox) / В.к, (e.clientY - r.top - В.oy) / В.к);
       const P = полПод(x, y);
       if(!P){ сообщить('там нет пола'); return; }
-      поставить(P, undefined, место(P) || 'перенос'); большаяКарта(false); захватить(); });
+      поставить(P, undefined, место(P) || 'перенос'); продолжить(); });
     const чв = o.querySelector('.pg-chuvstv'), кач = o.querySelector('.pg-kach');
     чв.value = настр.чувств; o.querySelector('.pg-chv').textContent = '×' + (+настр.чувств).toFixed(1);
     чв.oninput = () => { настр.чувств = +чв.value; o.querySelector('.pg-chv').textContent = '×' + настр.чувств.toFixed(1); сохранить(); };
     кач.value = настр.качество; кач.onchange = () => { настр.качество = кач.value; сохранить(); качество(); };
-    const мышь = e => { if(document.pointerLockElement !== canvas) return; const k = 0.0022 * настр.чувств;
-      st.рыск -= e.movementX * k; st.тангаж = Math.max(-1.55, Math.min(1.55, st.тангаж - e.movementY * k)); };
+    function повернуть(dx, dy){ const k = 0.0022 * настр.чувств;
+      st.рыск -= dx * k; st.тангаж = Math.max(-1.55, Math.min(1.55, st.тангаж - dy * k)); }
+    const мышь = e => { if(режим === 'игра' && естьЗахват()) повернуть(e.movementX, e.movementY); };
     document.addEventListener('mousemove', мышь);
+    canvas.onpointerdown = e => {
+      if(режим !== 'игра' || естьЗахват() || !e.isPrimary || e.button !== 0) return;
+      жест = {id:e.pointerId, x:e.clientX, y:e.clientY};
+      canvas.setPointerCapture(e.pointerId);
+    };
+    canvas.onpointermove = e => {
+      if(жест?.id !== e.pointerId || естьЗахват()) return;
+      повернуть(e.clientX - жест.x, e.clientY - жест.y);
+      жест.x = e.clientX; жест.y = e.clientY;
+    };
+    canvas.onlostpointercapture = canvas.onpointerup = canvas.onpointercancel = e => {
+      if(жест?.id === e.pointerId) жест = null;
+    };
+    const сброситьВвод = () => { st.клав = {}; жест = null; };
+    addEventListener('blur', сброситьВвод);
     const колесо = e => { if(!st.полёт || библиотека.open) return; st.скорПолёта = Math.max(150, Math.min(4000, st.скорПолёта * (e.deltaY < 0 ? 1.25 : 0.8)));
       сообщить('скорость полёта ' + Math.round(st.скорПолёта)); };
     o.addEventListener('wheel', колесо, { passive: true });
     const вниз = e => { if(!st || библиотека.open) return;
-      const играет = document.pointerLockElement === canvas;
-      if(e.code === 'KeyM'){ большаяКарта(!карта.classList.contains('on')); if(!карта.classList.contains('on')) захватить(); return; }
+      if(e.code === 'KeyM'){ if(!e.repeat){ if(режим === 'карта') продолжить(); else большаяКарта(); } return; }
       // Esc, отпустивший мышь, браузер может прислать и странице — выходим только по второму
-      if(e.code === 'Escape'){ if(карта.classList.contains('on')) большаяКарта(false);
-        else if(!играет && performance.now() - (st.отпущен || 0) > 400) закрыть(); return; }
-      if(!играет) return;
+      if(e.code === 'Escape'){
+        if(e.repeat) return;
+        if(режим !== 'пауза'){ st.отпущен = performance.now(); переключить('пауза'); }
+        else if(performance.now() - (st.отпущен || 0) > 400) закрыть(); return; }
+      if(режим !== 'игра') return;
       st.клав[e.code] = true;
       if(e.code === 'KeyV'){ st.полёт = !st.полёт; сообщить(st.полёт ? 'полёт: сквозь стены, колесо — скорость' : 'пешком'); }
       if(/^Digit[1-4]$/.test(e.code)) прыгнутьК(+e.code.slice(5) - 1);
@@ -8506,6 +8555,7 @@ const ПРОГУЛКА = (function(){
     const вверх = e => { if(st) st.клав[e.code] = false; };
     addEventListener('keydown', вниз); addEventListener('keyup', вверх);
     st.снять = () => { removeEventListener('resize', размер); removeEventListener('keydown', вниз); removeEventListener('keyup', вверх);
+      removeEventListener('blur', сброситьВвод);
       document.removeEventListener('mousemove', мышь); document.removeEventListener('pointerlockchange', захват);
       if(палитра) палитра.закрыть();
       мат.map.dispose(); мат.dispose();

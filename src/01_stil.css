@@ -44,6 +44,11 @@
   .pg-soob{position:absolute; left:50%; top:22%; transform:translateX(-50%); font:500 14px var(--mono); color:#fff;
     background:rgba(10,15,20,.72); padding:7px 14px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; white-space:nowrap;}
   .pg-soob.on{opacity:1;}
+  .pg-3d{touch-action:none;}
+  .pg-drag-help{position:absolute; right:12px; bottom:12px; max-width:calc(100% - 24px);
+    background:rgba(10,15,20,.85); border-radius:8px; padding:6px 10px; font:13px var(--disp); cursor:default;}
+  .pg-drag-help button{background:var(--panel2); color:var(--ink); border:1px solid var(--line2); border-radius:6px;
+    margin-left:6px; padding:5px 8px; cursor:pointer;}
   .pg-karta{position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column;
     background:rgba(5,8,11,.82); cursor:pointer;}
   .pg-karta.on{display:flex;}
