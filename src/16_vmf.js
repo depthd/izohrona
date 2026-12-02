@@ -382,6 +382,11 @@ function buildVMF(cur){
   const PCLIP="TOOLS/TOOLSPLAYERCLIP";   // v70: держит игрока, пропускает пули и гранаты
   const FLOORMAT=ZF[3], WALLMAT=BULK, COVMAT=ZC[3];   // дефолты для структур, у которых зона не определена
   const plan=cur.plan||(cur.plan=planStructures(cur,TUNP));
+  if(cur.yarusy){
+    const p=cur.yarusy, zi=zAt(Math.floor(H-p.paths.lower[0][1]/S)*W+Math.floor(p.paths.lower[0][0]/S));
+    const materials={wall:ZW[zi],floor:ZF[zi],step:ZP[zi]};
+    YARUSY.emit(p,(x,y,z,X,Y,Z,role)=>solids.push(box(x,y,z,X,Y,Z,materials[role])));
+  }
   // плато паласов: исключаем из клин-мешера (иначе обрыв размажется в пандус) и кладём плоскими коробками
   const pal=new Uint8Array(W*H);
   if(cur.palaces) for(const p of cur.palaces) for(let y=p.y0;y<=p.y1;y++)for(let x=p.x0;x<=p.x1;x++) pal[y*W+x]=1;

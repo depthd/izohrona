@@ -205,6 +205,7 @@ function buildDetail(r, cfg){
   f.m=Object.assign({},r.m); refineFields(f);
   try{ const mf=measure(f.g,f.px,cfg.CTtarget,f.zfield);
     if(mf){ f.mFine=mf; f.drift={A:mf.mA-r.m.mA, B:mf.mB-r.m.mB}; } }catch(e){ f.mFine=null; }
+  YARUSY.plan(f);
   f.det.ms=Math.round(performance.now()-t0);
   return f;
 }
