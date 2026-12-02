@@ -353,7 +353,7 @@ const ПРОГУЛКА = (function(){
   }
 
   /* ---- разметка ---- */
-  function разметка(){
+  function разметка(естьАпартаменты){
     const o = document.createElement('div'); o.id = 'progulka';
     o.innerHTML = `<canvas class="pg-3d" tabindex="-1" aria-label="Вид от первого лица"></canvas><div class="pg-pricel"></div>
       <canvas class="pg-radar"></canvas><div class="pg-mesto"></div>
@@ -363,6 +363,7 @@ const ПРОГУЛКА = (function(){
       <div class="pg-pauza">
         <b class="pg-zag">Прогулка по карте</b>
         <div class="pg-knopki"><button class="pg-dalee">▶ Продолжить</button><button class="pg-kartu">Карта (M)</button><button class="pg-vyhod">✕ Выйти</button></div>
+        ${естьАпартаменты ? '<button class="pg-apartments gen alt">Ко входу в апартаменты (5)</button>' : ''}
         <button class="pg-materials gen alt">Материалы CS2</button><small class="pg-library-error"></small>
         <label class="pg-pol">Чувствительность мыши <span class="pg-chv"></span>
           <input type="range" class="pg-chuvstv" min="0.3" max="3" step="0.1"></label>
@@ -414,7 +415,8 @@ const ПРОГУЛКА = (function(){
     useCur();
     const scene = ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
     кн.textContent = было; кн.disabled = false;
-    const o = разметка(), canvas = o.querySelector('.pg-3d');
+    const путьВхода = cur.yarusy?.paths.lower;
+    const o = разметка(путьВхода), canvas = o.querySelector('.pg-3d');
     const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     const С = new THREE.Scene(); const небо = 0xb9cde0; С.background = new THREE.Color(небо); С.fog = new THREE.Fog(небо, 2500, 9000);
     const мирГр = new THREE.Group(); мирГр.rotation.x = -Math.PI / 2; С.add(мирГр);   // Source: z вверх
@@ -439,6 +441,10 @@ const ПРОГУЛКА = (function(){
       const границы = габарит(e.polys.flatMap(p => p.poly.verts));
       точки.push({p: центр(e), границы, имя: 'плент ' + 'AB'[i]});
     });
+    if(путьВхода){
+      const [улица, дверь] = путьВхода;
+      точки[4] = {p: улица, рыск: Math.atan2(дверь[1]-улица[1], дверь[0]-улица[0]), имя: 'Вход в апартаменты'};
+    }
     const места = scene.ents.filter(e => e.cls === 'env_cs_place').flatMap(e => e.polys.map(({poly}) => ({
       имя: e.props.place_name || '', b: габарит(poly.verts), пл: грани(poly).map(g => [g.n[0], g.n[1], g.n[2], g.d]) })));
 
@@ -500,6 +506,7 @@ const ПРОГУЛКА = (function(){
     document.addEventListener('pointerlockchange', захват);
     canvas.onclick = () => { if(режим === 'пауза') продолжить(); };
     o.querySelector('.pg-dalee').onclick = продолжить;
+    if(путьВхода) o.querySelector('.pg-apartments').onclick = () => { прыгнутьК(4); продолжить(); };
     подсказка.querySelector('button').onclick = () => переключить('пауза');
     o.querySelector('.pg-vyhod').onclick = закрыть;
     const большаяКарта = () => { переключить('карта'); рисоватьРадар(картаЦв, true); };
@@ -552,7 +559,7 @@ const ПРОГУЛКА = (function(){
       if(режим !== 'игра') return;
       st.клав[e.code] = true;
       if(e.code === 'KeyV'){ st.полёт = !st.полёт; сообщить(st.полёт ? 'полёт: сквозь стены, колесо — скорость' : 'пешком'); }
-      if(/^Digit[1-4]$/.test(e.code)) прыгнутьК(+e.code.slice(5) - 1);
+      if(/^Digit[1-5]$/.test(e.code)) прыгнутьК(+e.code.slice(5) - 1);
       if(e.code === 'KeyP') копироватьТочку();
       if(e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); };
     const вверх = e => { if(st) st.клав[e.code] = false; };
