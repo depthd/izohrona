@@ -239,13 +239,13 @@ const ПРОГУЛКА = (function(){
     g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0, 0, 128, 2); g.fillRect(0, 0, 2, 128);     // 128 юнитов
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
   }
-  function геометрия(scene, мат, палитра){
-    const гр = видимыеГрани(scene), куски = new Map();
+  function геометрия(гр, мат, палитра){
+    const куски = new Map();
     // Соседние треугольники одного материала рисуются одной группой в каждом куске.
     if(палитра) гр.sort((a, b) => a.мат < b.мат ? -1 : a.мат > b.мат ? 1 : 0);
     for(const g of гр){
       const к = Math.floor(g.ц[0] / КУСОК) + ',' + Math.floor(g.ц[1] / КУСОК);
-      if(!куски.has(к)) куски.set(к, { поз: [], нор: [], цв: [], uv: [], группы: [], b: [1e9,1e9,1e9,-1e9,-1e9,-1e9] });
+      if(!куски.has(к)) куски.set(к, { поз: [], цв: [], uv: [], uv2: [], группы: [], b: [1e9,1e9,1e9,-1e9,-1e9,-1e9] });
       const К = куски.get(к), c = цвет(g.мат), n = g.n, ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
       if(палитра){
         let group = К.группы[К.группы.length - 1];
@@ -263,7 +263,8 @@ const ПРОГУЛКА = (function(){
         return az >= ax && az >= ay ? [p[0]/128, p[1]/128] : ax >= ay ? [p[1]/128, p[2]/128] : [p[0]/128, p[2]/128];
       };
       for(let i = 1; i + 1 < g.v.length; i++) for(const p of [g.v[0], g.v[i], g.v[i+1]]){
-        К.поз.push(p[0], p[1], p[2]); К.нор.push(n[0], n[1], n[2]); К.цв.push(c[0], c[1], c[2]); К.uv.push(...UV(p));
+        К.поз.push(p[0], p[1], p[2]); К.цв.push(c[0], c[1], c[2]); К.uv.push(...UV(p));
+        К.uv2.push(...ОСВЕЩЕНИЕ.uv(g.свет,p,мат.lightMap));
         for(let t = 0; t < 3; t++){ К.b[t] = Math.min(К.b[t], p[t]); К.b[t+3] = Math.max(К.b[t+3], p[t]); } }
     }
     const меши = []; let треугольников = 0;
@@ -272,7 +273,7 @@ const ПРОГУЛКА = (function(){
       for(let i = 0; i < К.поз.length; i++) К.поз[i] -= ц[i % 3];
       const G = new THREE.BufferGeometry();
       G.setAttribute('position', new THREE.Float32BufferAttribute(К.поз, 3));
-      G.setAttribute('normal', new THREE.Float32BufferAttribute(К.нор, 3));
+      G.setAttribute('uv2', new THREE.Float32BufferAttribute(К.uv2, 2));
       G.setAttribute('color', new THREE.Float32BufferAttribute(К.цв, 3));
       G.setAttribute('uv', new THREE.Float32BufferAttribute(К.uv, 2));
       G.computeBoundingSphere();
@@ -417,18 +418,16 @@ const ПРОГУЛКА = (function(){
     const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     const С = new THREE.Scene(); const небо = 0xb9cde0; С.background = new THREE.Color(небо); С.fog = new THREE.Fog(небо, 2500, 9000);
     const мирГр = new THREE.Group(); мирГр.rotation.x = -Math.PI / 2; С.add(мирГр);   // Source: z вверх
-    const мат = new THREE.MeshLambertMaterial({ vertexColors: true, map: сетка128() });
+    const мирКарты = мир(scene), гр = видимыеГрани(scene);
+    const свет = ОСВЕЩЕНИЕ.источники(scene.ents);
+    const lightMap = ОСВЕЩЕНИЕ.атлас(гр, мирКарты, свет, R.capabilities.maxTextureSize);
+    const мат = new THREE.MeshBasicMaterial({ vertexColors: true, map: сетка128(), lightMap, lightMapIntensity: 1.35 });
     const палитра = база && ПАЛИТРА_CS2.дляКарты(база, мат, () => { if(st && st.o === o) st.грязно = true; });
-    const { меши, треугольников, граней } = геометрия(scene, мат, палитра);
+    const { меши, треугольников, граней } = геометрия(гр, мат, палитра);
     const границыЗон = new THREE.Group();
     границыЗон.add(зона(scene, 'func_bomb_target', 0xff4a3a), зона(scene, 'func_buyzone', 0x3aa0ff));
     границыЗон.visible = настр.границыЗон;
     мирГр.add(...меши, границыЗон);
-    const солнце = scene.ents.find(e => e.cls === 'light_environment');
-    const на = солнце ? солнце.angles : [50, 220, 0], пт = (на[0] || 50) * Math.PI / 180, рк = (на[1] || 220) * Math.PI / 180;
-    const Lс = new THREE.DirectionalLight(0xfff1dc, 0.75);
-    Lс.position.set(-Math.cos(пт)*Math.cos(рк), Math.sin(пт), Math.cos(пт)*Math.sin(рк));   // откуда светит, в осях three
-    С.add(Lс, new THREE.HemisphereLight(0xe4eefa, 0x6b5a45, 0.62));
     const кам = new THREE.PerspectiveCamera(74, 1, 2, 9500); кам.rotation.order = 'YXZ';
 
     const видимое = scene.polys.filter(p => !p.poly.faces.every(f => ИНСТР.test(f.mat || ''))).flatMap(p => p.poly.verts);
@@ -443,7 +442,7 @@ const ПРОГУЛКА = (function(){
     const места = scene.ents.filter(e => e.cls === 'env_cs_place').flatMap(e => e.polys.map(({poly}) => ({
       имя: e.props.place_name || '', b: габарит(poly.verts), пл: грани(poly).map(g => [g.n[0], g.n[1], g.n[2], g.d]) })));
 
-    st = { o, R, С, кам, мир: мир(scene), точки, места, дно: Б[2], верх: Б[5] + 64, P: [0,0,0], v: [0,0,0], рыск: 0, тангаж: 0,
+    st = { o, R, С, кам, мир: мирКарты, точки, места, дно: Б[2], верх: Б[5] + 64, P: [0,0,0], v: [0,0,0], рыск: 0, тангаж: 0,
            присел: false, наЗемле: false, полёт: false, прыгал: false, клав: {}, треугольников, граней, кусков: меши.length,
            живо: true, грязно: true, скорПолёта: 900, кадры: [], масштаб: 1 };
     st.радар = построитьРадар(scene);
@@ -562,7 +561,7 @@ const ПРОГУЛКА = (function(){
       removeEventListener('blur', сброситьВвод);
       document.removeEventListener('mousemove', мышь); document.removeEventListener('pointerlockchange', захват);
       if(палитра) палитра.закрыть();
-      мат.map.dispose(); мат.dispose();
+      lightMap.dispose(); мат.map.dispose(); мат.dispose();
       С.traverse(obj => { if(obj.geometry) obj.geometry.dispose(); });
     };
     захват();
