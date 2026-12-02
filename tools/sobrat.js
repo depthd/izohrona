@@ -35,7 +35,7 @@ const ВЫГРУЗКА_VMAP = (function(){
   const М = {};
   const require = n => М[n.split('/').pop().replace(/\\.js$/, '')];
 ${модуль('kv2')}${модуль('vmap')}${модуль('vmf2vmap')}
-  return { vmfToVmap: М.vmf2vmap.vmfToVmap, vmfToScene: М.vmf2vmap.vmfToScene,
+  return { vmfToVmap: М.vmf2vmap.vmfToVmap, vmfToScene: М.vmf2vmap.vmfToScene, textureCoordinates: М.vmap.textureCoordinates,
            ОБРАЗЕЦ: ${JSON.stringify(fs.readFileSync(path.join(к, 'data/obrazec.vmap.txt'), 'utf8'))},
            ТОЧКИ: ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(к, 'data/tekstury_tochek.json'), 'utf8')))} };
 })();

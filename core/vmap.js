@@ -65,6 +65,12 @@ function faceTex(pts, n, tex) {
   return { U: [...U, 0], V: [...V, 0], scale: [s, s], T };
 }
 
+function textureCoordinates(p, t) {
+  const size = t.T || t.size;
+  return [(dot(p, t.U) / t.scale[0] + t.U[3]) / size,
+          (dot(p, t.V) / t.scale[1] + t.V[3]) / size];
+}
+
 /* Многогранник -> полурёберная сетка в точности тех массивов, что пишет Hammer. */
 function halfEdges(poly) {
   const he = [];                 // {to, face, next, opp}
@@ -150,7 +156,7 @@ function meshEl(tpl, poly, texOf, matOf, idg, node) {
   he.forEach(h => {
     const { n, t } = ft[h.face];
     const p = poly.verts[h.to];
-    tc.push(fmt((dot(p, t.U) / t.scale[0] + t.U[3]) / t.T) + ' ' + fmt((dot(p, t.V) / t.scale[1] + t.V[3]) / t.T));
+    tc.push(textureCoordinates(p, t).map(fmt).join(' '));
     nr.push(n.map(fmt).join(' '));
     const w = dot(cross(n, t.U), t.V) >= 0 ? 1 : -1;
     tg.push([t.U[0], t.U[1], t.U[2], w].map(fmt).join(' '));
@@ -254,4 +260,4 @@ function toVmap(scene, templateText, seed, texSizes) {
   return write(doc, idg.uuid);
 }
 
-module.exports = { toVmap, boxPoly, halfEdges, newell, texAxes, faceTex };
+module.exports = { toVmap, boxPoly, halfEdges, newell, texAxes, faceTex, textureCoordinates };

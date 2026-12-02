@@ -60,7 +60,7 @@ const ПРОГУЛКА = (function(){
       const l = Math.hypot(...n) || 1; n = n.map(x => x / l);
       const ф = [0,1,2].map(t => v.reduce((s, p) => s + p[t], 0) / v.length);
       if(n[0]*(ф[0]-ц[0]) + n[1]*(ф[1]-ц[1]) + n[2]*(ф[2]-ц[2]) < 0){ n = n.map(x => -x); v.reverse(); }
-      return { v, n, d: n[0]*v[0][0] + n[1]*v[0][1] + n[2]*v[0][2], мат: f.mat || '', ц: ф };
+      return { v, n, d: n[0]*v[0][0] + n[1]*v[0][1] + n[2]*v[0][2], мат: f.mat || '', tex: f.tex, ц: ф };
     });
   }
   const габарит = P => { const b = [1e9,1e9,1e9,-1e9,-1e9,-1e9];
@@ -255,7 +255,13 @@ const ПРОГУЛКА = (function(){
         }
         group.count += (g.v.length - 2) * 3;
       }
-      const UV = p => az >= ax && az >= ay ? [p[0]/128, p[1]/128] : ax >= ay ? [p[1]/128, p[2]/128] : [p[0]/128, p[2]/128];
+      const UV = p => {
+        if(палитра && g.tex){
+          const [u,v] = ВЫГРУЗКА_VMAP.textureCoordinates(p, g.tex);
+          return [u, 1-v]; // Source отсчитывает V от верха изображения, Three.js — от низа.
+        }
+        return az >= ax && az >= ay ? [p[0]/128, p[1]/128] : ax >= ay ? [p[1]/128, p[2]/128] : [p[0]/128, p[2]/128];
+      };
       for(let i = 1; i + 1 < g.v.length; i++) for(const p of [g.v[0], g.v[i], g.v[i+1]]){
         К.поз.push(p[0], p[1], p[2]); К.нор.push(n[0], n[1], n[2]); К.цв.push(c[0], c[1], c[2]); К.uv.push(...UV(p));
         for(let t = 0; t < 3; t++){ К.b[t] = Math.min(К.b[t], p[t]); К.b[t+3] = Math.max(К.b[t+3], p[t]); } }
