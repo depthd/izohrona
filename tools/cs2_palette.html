@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Материалы CS2 для Изохроны</title>
+<style>
+  :root {color-scheme: dark; font: 16px system-ui; color: #e8edf2; background: #171b20;}
+  body {margin: auto; padding: 24px; max-width: 1440px;}
+  a {color: #a9d8fa;}
+  h1 {margin: 0 0 8px; font-size: clamp(24px, 5vw, 38px);}
+  h2 {margin-top: 24px;}
+  .controls, nav {display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0;}
+  :is(input, select, button) {font: inherit; background: #242a33; color: inherit; border: 1px solid #667386; padding: 8px; border-radius: 5px;}
+  button {cursor: pointer;}
+  button:disabled {opacity: .55; cursor: default;}
+  input {flex: 1 1 300px; min-width: 0;}
+  #results {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px),1fr)); gap: 10px;}
+  article {background: #232831; border: 1px solid #394355; border-radius: 7px; padding: 12px; overflow-wrap: anywhere;}
+  article p {margin: 6px 0;}
+  article img {width: 100%; height: 146px; object-fit: contain; display: block; background-color: #11161c;
+    background-image: repeating-conic-gradient(#2c3643 0% 25%, #1a232e 0% 50%); background-size: 24px 24px;}
+  small, .muted {color: #bec9d7;}
+  summary {cursor: pointer;}
+  code {font-size: .9rem;}
+  #tests article {margin: 8px 0;}
+</style>
+<main>
+  <h1>Материалы CS2 для Изохроны</h1>
+  <p>Превью показывают связанную текстуру до применения шейдера в Hammer.</p>
+  <nav aria-label="Разделы">
+    <button id="materials">Материалы</button>
+    <button id="models">Модели</button>
+    <a href="#tests">Пробы в Hammer</a>
+  </nav>
+  <div class="controls">
+    <input id="query" type="search" aria-label="Поиск по пути или карте" placeholder="Например, chainlink, vent, de_nuke">
+    <select id="tag" aria-label="Вид ресурса"><option value="">Все виды</option></select>
+    <select id="source" aria-label="Источник"><option value="">Все источники</option></select>
+    <select id="evidence" aria-label="Проверка">
+      <option value="">Все записи</option><option value="world">Есть в геометрии карты</option>
+      <option value="export">Применено в экспорте Изохроны</option><option value="details">Разобран шейдер</option>
+    </select>
+  </div>
+  <p id="count" aria-live="polite"></p>
+  <div id="results"></div>
+  <nav aria-label="Страницы">
+    <button id="previous">Назад</button><span id="page"></span><button id="next">Вперёд</button>
+  </nav>
+  <section id="tests">
+    <h2>Пробы в Hammer</h2>
+    <p><a href="cs2-surface-lab.vmap">Открыть файл стенда в Hammer</a> · <a href="issues.tsv">Журнал чтения</a></p>
+  </section>
+</main>
+<script type="application/json" id="data">%%DATA%%</script>
+<script>
+  const { materialRows, modelRows, tests } = JSON.parse(document.getElementById('data').textContent);
+  const by = id => document.getElementById(id);
+  const pageSize = 48;
+  const state = { mode: 'materials', page: 0 };
+  const element = (name, value) => {
+    const node = document.createElement(name);
+    if (value) node.textContent = value;
+    return node;
+  };
+  const format = number => number.toLocaleString('ru');
+  const options = (id, values) => {
+    const select = by(id);
+    select.replaceChildren(select.options[0], ...[...new Set(values)].sort().map(value => new Option(value, value)));
+  };
+  function sources(card, row) {
+    if (row.maps.length) card.append(element('p', 'Карты · ' + row.maps.join(', ')));
+    if (row.faces) card.append(element('p', 'Грани в экспорте · ' + format(row.faces)));
+    if (row.tags.length) card.append(element('small', row.tags.join(' · ')));
+  }
+  function render() {
+    const rows = state.mode === 'models' ? modelRows : materialRows;
+    const terms = by('query').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const filtered = rows.filter(row => {
+      if (!terms.length && !by('tag').value && row.tags.includes('Разобрать вручную')) return false;
+      if (by('tag').value && !row.tags.includes(by('tag').value)) return false;
+      if (by('source').value && row.origin !== by('source').value) return false;
+      const evidence = by('evidence').value;
+      if (evidence === 'world' && !row.maps.length) return false;
+      if (evidence === 'export' && !row.faces) return false;
+      if (evidence === 'details' && !row.details) return false;
+      const text = [row.path, row.archive, row.texture, row.tags, row.maps, row.details?.shader].join(' ').toLowerCase();
+      return terms.every(term => text.includes(term));
+    });
+    const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    state.page = Math.min(Math.max(0, state.page), pages - 1);
+    by('count').textContent = format(filtered.length) + ' из ' + format(rows.length);
+    by('page').textContent = (state.page + 1) + ' / ' + pages;
+    by('previous').disabled = state.page === 0;
+    by('next').disabled = state.page >= pages - 1;
+    const cards = filtered.slice(pageSize * state.page, pageSize * (state.page + 1)).map(row => {
+      const card = element('article');
+      if (row.preview) {
+        const pic = element('img');
+        pic.alt = 'Связанная текстура';
+        pic.src = row.preview;
+        pic.loading = 'lazy';
+        card.append(pic);
+      }
+      card.append(element('p', row.path), element('small', row.origin + ' · ' + row.archive));
+      sources(card, row);
+      if (row.details) {
+        const details = element('details');
+        details.append(element('summary', row.details.shader));
+        if (row.texture) details.append(element('p', 'Текстура превью · ' + row.texture));
+        for (const [flag, value] of Object.entries(row.details.flags)) {
+          details.append(element('p', flag + ' = ' + value));
+        }
+        for (const [sampler, texture] of Object.entries(row.details.textures)) {
+          details.append(element('p', sampler + ' → ' + texture));
+        }
+        card.append(details);
+      }
+      return card;
+    });
+    by('results').replaceChildren(...cards);
+  }
+  function mode(name) {
+    state.mode = name;
+    state.page = 0;
+    const rows = name === 'models' ? modelRows : materialRows;
+    options('tag', rows.flatMap(row => row.tags));
+    options('source', rows.map(row => row.origin));
+    by('source').value = name === 'materials' ? 'Штатные файлы' : '';
+    by('evidence').value = '';
+    by('evidence').options[2].disabled = name === 'models';
+    by('evidence').options[3].disabled = name === 'models';
+    for (const id of ['materials', 'models']) by(id).setAttribute('aria-pressed', id === name);
+    render();
+  }
+  for (const test of tests) {
+    const card = element('article');
+    card.append(element('h3', test.label), element('p', test.what));
+    for (const path of test.materials) card.append(element('code', path), element('br'));
+    for (const path of test.models || []) card.append(element('code', path), element('br'));
+    by('tests').append(card);
+  }
+  for (const id of ['query', 'tag', 'source', 'evidence']) by(id).addEventListener('input', () => { state.page = 0; render(); });
+  by('previous').addEventListener('click', () => { state.page -= 1; render(); });
+  by('next').addEventListener('click', () => { state.page += 1; render(); });
+  by('materials').addEventListener('click', () => mode('materials'));
+  by('models').addEventListener('click', () => mode('models'));
+  mode('materials');
+</script>
+</html>

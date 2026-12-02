@@ -1,0 +1,34 @@
+[
+  {
+    "label": "Решётка на грани и забор из модели",
+    "what": "Сравнить вырезы альфа-канала на тонкой поверхности с объёмным забором. У материала включены F_ALPHA_TEST и F_RENDER_BACKFACES. Видимость и коллизию проверить отдельно.",
+    "materials": ["materials/models/props/de_train/hr_train_s2/train_steel/train_steel_grate_01.vmat"],
+    "models": ["models/de_overpass/park/metal_fence_top/metal_fence_top_128.vmdl"]
+  },
+  {
+    "label": "Вент на стене, модель и открытый проём",
+    "what": "Слева проекция вентиляции на цельной стене, справа модель рядом с проёмом из геометрии. Сравнить силуэт сбоку и посмотреть, где действительно есть свободное пространство.",
+    "materials": ["materials/cs_italy/metal/vent_wall_01.vmat"],
+    "models": ["models/cs_italy/props/vent/metal_wall_vent_round_1.vmdl"]
+  },
+  {
+    "label": "Прозрачное стекло и глухое окно",
+    "what": "Проверить видимость контрастной стены сквозь левую панель. У левой панели csgo_glass, у правой окно с непрозрачным материалом. Раму и правила прострела проверять отдельно.",
+    "materials": ["materials/glass/hr_g/hr_glass_001.vmat", "materials/glass/window_opaque_1b.vmat"]
+  },
+  {
+    "label": "Стена с наложением",
+    "what": "Сравнить две одинаковые каменные поверхности. На правой лежит отдельный тонкий меш с разводом. В Hammer проверить прозрачность и подобрать масштаб наложения.",
+    "materials": ["materials/anubis/stone_wall03.vmat", "materials/overlays/wall_stain001.vmat"]
+  },
+  {
+    "label": "Два слоя и сетка под покраску",
+    "what": "Слева обычная грань, справа единая сетка 6×4 с тем же материалом. В Hammer попробовать покраску вершин на правой сетке и сравнить появление второго слоя. Стенд задаёт геометрию, веса слоёв на нём ещё не нарисованы.",
+    "materials": ["materials/de_overpass/concrete/concrete_9_blend_1.vmat"]
+  },
+  {
+    "label": "Атлас окон в полном размере и с кадрированием UV",
+    "what": "Слева на грань выведен атлас целиком, справа — его центральная область. В UV Editor выбрать прямоугольник одного окна и сравнить границу с соседними участками атласа.",
+    "materials": ["materials/cs_italy/windows/window_atlas_1.vmat"]
+  }
+]
