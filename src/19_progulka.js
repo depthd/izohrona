@@ -34,7 +34,7 @@ const ПРОГУЛКА = (function(){
 
   function грузитьThree(){
     if(window.THREE) return Promise.resolve();
-    return new Promise((ok, нет) => { const s = document.createElement('script'); s.src = THREE_URL;
+    return new Promise((ok, нет) => { const s = document.createElement('script'); s.src = ПАЛИТРА_CS2.режим ? 'three.min.js' : THREE_URL;
       s.onload = ok; s.onerror = () => нет(new Error('нет сети: three.js не загрузился')); document.head.appendChild(s); });
   }
 
@@ -211,12 +211,22 @@ const ПРОГУЛКА = (function(){
     g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0, 0, 128, 2); g.fillRect(0, 0, 2, 128);     // 128 юнитов
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
   }
-  function геометрия(scene, мат){
+  function геометрия(scene, мат, палитра){
     const гр = видимыеГрани(scene), куски = new Map();
+    // Соседние треугольники одного материала рисуются одной группой в каждом куске.
+    if(палитра) гр.sort((a, b) => a.мат < b.мат ? -1 : a.мат > b.мат ? 1 : 0);
     for(const g of гр){
       const к = Math.floor(g.ц[0] / КУСОК) + ',' + Math.floor(g.ц[1] / КУСОК);
-      if(!куски.has(к)) куски.set(к, { поз: [], нор: [], цв: [], uv: [], b: [1e9,1e9,1e9,-1e9,-1e9,-1e9] });
+      if(!куски.has(к)) куски.set(к, { поз: [], нор: [], цв: [], uv: [], группы: [], b: [1e9,1e9,1e9,-1e9,-1e9,-1e9] });
       const К = куски.get(к), c = цвет(g.мат), n = g.n, ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+      if(палитра){
+        let group = К.группы[К.группы.length - 1];
+        if(!group || group.path !== g.мат){
+          group = {path:g.мат, start:К.поз.length / 3, count:0, mat:палитра.слот(g.мат).mat};
+          К.группы.push(group);
+        }
+        group.count += (g.v.length - 2) * 3;
+      }
       const UV = p => az >= ax && az >= ay ? [p[0]/128, p[1]/128] : ax >= ay ? [p[1]/128, p[2]/128] : [p[0]/128, p[2]/128];
       for(let i = 1; i + 1 < g.v.length; i++) for(const p of [g.v[0], g.v[i], g.v[i+1]]){
         К.поз.push(p[0], p[1], p[2]); К.нор.push(n[0], n[1], n[2]); К.цв.push(c[0], c[1], c[2]); К.uv.push(...UV(p));
@@ -232,7 +242,9 @@ const ПРОГУЛКА = (function(){
       G.setAttribute('color', new THREE.Float32BufferAttribute(К.цв, 3));
       G.setAttribute('uv', new THREE.Float32BufferAttribute(К.uv, 2));
       G.computeBoundingSphere();
-      const M = new THREE.Mesh(G, мат); M.position.set(ц[0], ц[1], ц[2]); меши.push(M);
+      К.группы.forEach((g, i) => G.addGroup(g.start, g.count, i));
+      const M = new THREE.Mesh(G, палитра ? К.группы.map(g => g.mat) : мат);
+      M.position.set(ц[0], ц[1], ц[2]); меши.push(M);
       треугольников += К.поз.length / 9;
     }
     return { меши, треугольников, граней: гр.length };
@@ -315,6 +327,7 @@ const ПРОГУЛКА = (function(){
       <div class="pg-pauza">
         <b class="pg-zag">Прогулка по карте</b>
         <div class="pg-knopki"><button class="pg-dalee">▶ Продолжить</button><button class="pg-kartu">Карта (M)</button><button class="pg-vyhod">✕ Выйти</button></div>
+        <button class="pg-materials gen alt">Материалы CS2</button><small class="pg-library-error"></small>
         <label class="pg-pol">Чувствительность мыши <span class="pg-chv"></span>
           <input type="range" class="pg-chuvstv" min="0.3" max="3" step="0.1"></label>
         <label class="pg-pol">Качество картинки
@@ -325,7 +338,21 @@ const ПРОГУЛКА = (function(){
           <span>C</span>присесть<span>Shift</span>шагом<span>V</span>полёт сквозь стены, колесо — скорость
           <span>1 · 2</span>спавн T · CT<span>3 · 4</span>плент A · B<span>M</span>большая карта, перенос щелчком
           <span>P</span>скопировать, где стоишь<span>Esc</span>пауза, ещё раз — выйти
-        </div></div>`;
+        </div></div>
+      <dialog class="pg-library" aria-label="Материалы CS2">
+        <header><h2>Материалы CS2</h2><button class="pg-back">К прогулке</button></header>
+        <div class="pg-controls">
+          <input type="search" aria-label="Поиск материалов" placeholder="Поиск по пути, карте или тегу">
+          <select class="pg-tag" aria-label="Тип материала"><option value="">Все типы</option></select>
+          <select class="pg-origin" aria-label="Источник"><option value="">Все источники</option></select>
+        </div>
+        <div class="pg-assignment"><label>Заменить на карте <select class="pg-target"></select></label>
+          <button class="pg-reset">Вернуть исходный</button>
+          <label class="pg-quality"><input type="checkbox" class="pg-original" checked> Исходное разрешение при примерке</label>
+        </div><div class="pg-applied" role="status"></div>
+        <div class="pg-results"></div>
+        <footer><span class="pg-palette-status"></span><button class="pg-prev">Назад</button><button class="pg-next">Дальше</button></footer>
+      </dialog>`;
     document.body.appendChild(o); return o;
   }
 
@@ -343,8 +370,10 @@ const ПРОГУЛКА = (function(){
   async function открыть(){
     if(st || !cur) return;
     const кн = document.getElementById('walk'); const было = кн.textContent; кн.textContent = 'загружаю…'; кн.disabled = true;
+    let база, ошибка;
     try{ await грузитьThree(); }
-    catch(e){ кн.textContent = было; кн.disabled = false; alert('Прогулке нужен интернет: three.js берётся с cdnjs.cloudflare.com.'); return; }
+    catch(e){ кн.textContent = было; кн.disabled = false; alert(ПАЛИТРА_CS2.режим ? 'Не удалось прочитать локальный three.min.js.' : 'Прогулке нужен интернет: three.js берётся с cdnjs.cloudflare.com.'); return; }
+    try{ база = await ПАЛИТРА_CS2.загрузить(); }catch(e){ ошибка = e.message; }
     useCur();
     const scene = ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
     кн.textContent = было; кн.disabled = false;
@@ -353,7 +382,8 @@ const ПРОГУЛКА = (function(){
     const С = new THREE.Scene(); const небо = 0xb9cde0; С.background = new THREE.Color(небо); С.fog = new THREE.Fog(небо, 2500, 9000);
     const мирГр = new THREE.Group(); мирГр.rotation.x = -Math.PI / 2; С.add(мирГр);   // Source: z вверх
     const мат = new THREE.MeshLambertMaterial({ vertexColors: true, map: сетка128() });
-    const { меши, треугольников, граней } = геометрия(scene, мат);
+    const палитра = база && ПАЛИТРА_CS2.дляКарты(база, мат, () => { if(st && st.o === o) st.грязно = true; });
+    const { меши, треугольников, граней } = геометрия(scene, мат, палитра);
     мирГр.add(...меши, зона(scene, 'func_bomb_target', 0xff4a3a), зона(scene, 'func_buyzone', 0x3aa0ff));
     const солнце = scene.ents.find(e => e.cls === 'light_environment');
     const на = солнце ? солнце.angles : [50, 220, 0], пт = (на[0] || 50) * Math.PI / 180, рк = (на[1] || 220) * Math.PI / 180;
@@ -375,6 +405,19 @@ const ПРОГУЛКА = (function(){
            присел: false, наЗемле: false, полёт: false, прыгал: false, клав: {}, треугольников, граней, кусков: меши.length,
            живо: true, грязно: true, скорПолёта: 900, кадры: [], масштаб: 1 };
     st.радар = построитьРадар(scene);
+    const библиотека = o.querySelector('.pg-library');
+    const кМатериалам = o.querySelector('.pg-materials');
+    if(палитра){
+      let готова = false;
+      кМатериалам.onclick = () => {
+        if(!готова){ ПАЛИТРА_CS2.панель(библиотека, база, палитра); готова = true; }
+        библиотека.showModal();
+        библиотека.querySelector('input[type=search]').focus();
+      };
+    }else{
+      кМатериалам.onclick = () => { o.querySelector('.pg-library-error').textContent =
+        ошибка || 'Откройте локальную сборку с палитрой CS2 (tools/cs2_viewer.py portable).'; };
+    }
     качество();
     прыгнутьК(0);
 
@@ -407,10 +450,10 @@ const ПРОГУЛКА = (function(){
     const мышь = e => { if(document.pointerLockElement !== canvas) return; const k = 0.0022 * настр.чувств;
       st.рыск -= e.movementX * k; st.тангаж = Math.max(-1.55, Math.min(1.55, st.тангаж - e.movementY * k)); };
     document.addEventListener('mousemove', мышь);
-    const колесо = e => { if(!st.полёт) return; st.скорПолёта = Math.max(150, Math.min(4000, st.скорПолёта * (e.deltaY < 0 ? 1.25 : 0.8)));
+    const колесо = e => { if(!st.полёт || библиотека.open) return; st.скорПолёта = Math.max(150, Math.min(4000, st.скорПолёта * (e.deltaY < 0 ? 1.25 : 0.8)));
       сообщить('скорость полёта ' + Math.round(st.скорПолёта)); };
     o.addEventListener('wheel', колесо, { passive: true });
-    const вниз = e => { if(!st) return;
+    const вниз = e => { if(!st || библиотека.open) return;
       const играет = document.pointerLockElement === canvas;
       if(e.code === 'KeyM'){ большаяКарта(!карта.classList.contains('on')); if(!карта.classList.contains('on')) захватить(); return; }
       // Esc, отпустивший мышь, браузер может прислать и странице — выходим только по второму
@@ -425,7 +468,11 @@ const ПРОГУЛКА = (function(){
     const вверх = e => { if(st) st.клав[e.code] = false; };
     addEventListener('keydown', вниз); addEventListener('keyup', вверх);
     st.снять = () => { removeEventListener('resize', размер); removeEventListener('keydown', вниз); removeEventListener('keyup', вверх);
-      document.removeEventListener('mousemove', мышь); document.removeEventListener('pointerlockchange', захват); };
+      document.removeEventListener('mousemove', мышь); document.removeEventListener('pointerlockchange', захват);
+      if(палитра) палитра.закрыть();
+      мат.map.dispose(); мат.dispose();
+      С.traverse(obj => { if(obj.geometry) obj.geometry.dispose(); });
+    };
     захват();
 
     const радарЦв = o.querySelector('.pg-radar'), мстЭл = o.querySelector('.pg-mesto'), позЭл = o.querySelector('.pg-poz'),

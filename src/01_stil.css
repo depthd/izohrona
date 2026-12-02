@@ -66,6 +66,29 @@
   .pg-skor{margin-top:10px; min-height:14px; font:11px var(--mono); color:var(--muted); text-align:center;}
   .pg-klav{display:grid; grid-template-columns:auto 1fr; gap:5px 12px; margin-top:12px; text-align:left; font:12px var(--mono); color:var(--muted);}
   .pg-klav span{color:var(--fair); text-align:right; white-space:nowrap;}
+  .pg-library{width:min(1040px,96vw); height:min(800px,92vh); max-height:92dvh; margin:auto; padding:16px;
+    background:var(--panel); color:var(--ink); border:1px solid var(--line2); border-radius:12px; cursor:default; user-select:text;}
+  .pg-library[open]{display:flex; flex-direction:column; gap:9px;}
+  .pg-library::backdrop{background:rgba(5,8,11,.76);}
+  .pg-library header,.pg-library footer,.pg-controls,.pg-assignment{display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
+  .pg-library header{justify-content:space-between;}
+  .pg-library h2{margin:0; font:600 20px var(--disp);}
+  .pg-library :is(button,input[type=search],select){min-width:0; border:1px solid var(--line2); border-radius:6px;
+    background:var(--panel2); color:var(--ink); padding:7px; font:13px var(--disp);}
+  .pg-library button{cursor:pointer; color:var(--fair);}
+  .pg-library button:disabled{opacity:.45; cursor:default;}
+  .pg-controls input{flex:1 1 200px;}
+  .pg-assignment,.pg-applied,.pg-library footer,.pg-library-error{font:12px var(--mono); color:var(--muted);}
+  .pg-assignment select{max-width:min(38vw,340px);}
+  .pg-applied{overflow-wrap:anywhere; min-height:1em;}
+  .pg-results{flex:1; min-height:0; overflow:auto; display:grid; align-content:start; grid-template-columns:repeat(auto-fill,minmax(min(175px,100%),1fr)); gap:8px;}
+  .pg-results article{display:flex; min-width:0; flex-direction:column; align-items:stretch; gap:4px;
+    padding:8px; background:var(--panel2); border:1px solid var(--line); border-radius:7px; overflow-wrap:anywhere;}
+  .pg-results :is(img,.pg-no-image){width:100%; height:86px; background:var(--bg); object-fit:contain;}
+  .pg-no-image{display:grid; place-items:center; color:var(--muted);}
+  .pg-results small{font:10px var(--mono); color:#a0b2c1;}
+  .pg-results button{margin-top:auto;}
+  .pg-library footer span{margin-right:auto;}
   /* v141. номер карты */
   .nomer{margin-top:12px; padding:10px 11px; border:1px solid var(--line); border-radius:10px; background:var(--panel2);}
   .nomer .row{display:flex; justify-content:space-between; align-items:center;}
