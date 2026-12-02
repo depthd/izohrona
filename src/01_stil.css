@@ -65,6 +65,7 @@
   .pg-knopki .pg-dalee{background:linear-gradient(180deg,#3ee0b0,#2bbf94); color:#062018; border:0; font-weight:600;}
   .pg-pol{display:block; margin-top:12px; font:12px var(--mono); color:var(--muted);}
   .pg-pol span{color:var(--ink); float:right;}
+  .pg-zones-label{display:flex;align-items:center;gap:6px;margin-top:12px;font:12px var(--mono);color:var(--muted);}
   .pg-pol input{display:block; width:100%; margin-top:6px;}
   .pg-pol select{display:block; width:100%; margin-top:6px; background:#0e141b; color:var(--ink); border:1px solid var(--line2);
     border-radius:7px; padding:6px 8px; font:12px var(--mono);}

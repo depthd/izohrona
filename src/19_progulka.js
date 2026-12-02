@@ -28,7 +28,7 @@ const ПРОГУЛКА = (function(){
   const КУСОК = 768;                                                  // сторона куска карты для отсечения, юнитов
   const КАЧЕСТВО = { 'авто': 0, 'высокое': 1.5, 'среднее': 0.75, 'низкое': 0.5 };
   const КЛЮЧ = 'izohrona.progulka';
-  const настр = Object.assign({ чувств: 1, качество: 'авто' }, (() => { try{ return JSON.parse(localStorage.getItem(КЛЮЧ)) || {}; }catch(e){ return {}; } })());
+  const настр = Object.assign({ чувств: 1, качество: 'авто', границыЗон: false }, (() => { try{ return JSON.parse(localStorage.getItem(КЛЮЧ)) || {}; }catch(e){ return {}; } })());
   const сохранить = () => { try{ localStorage.setItem(КЛЮЧ, JSON.stringify(настр)); }catch(e){} };
   let st = null;                                                      // состояние открытой прогулки
 
@@ -157,7 +157,35 @@ const ПРОГУЛКА = (function(){
     st.P = Q; st.v = [0,0,0]; st.присел = false; st.наЗемле = false; if(рыск !== undefined) st.рыск = рыск;
     if(имя) сообщить(имя);
   }
-  function прыгнутьК(i){ const т = st.точки[i]; if(т) поставить(т.p, т.рыск, т.имя); }
+  // Середина триггера иногда оказывается в укрытии. Находим внутри зоны
+  // опору с просветом на полный рост, близкую к игровому уровню плента.
+  function полПлента(точка){
+    const b = точка.границы, [cx, cy] = точка.p, уровень = b[2] + 24;
+    const кандидаты = [], nx = Math.floor((b[3] - И.r - cx) / 16),
+          ny = Math.floor((b[4] - И.r - cy) / 16);
+    for(let ix = -nx; ix <= nx; ix++) for(let iy = -ny; iy <= ny; iy++)
+      кандидаты.push({x:cx + 16*ix, y:cy + 16*iy, расстояние:16*Math.hypot(ix,iy)});
+    кандидаты.sort((a,b) => a.расстояние - b.расстояние);
+    let лучшая = null, цена = Infinity;
+    for(const к of кандидаты){
+      if(к.расстояние >= цена) break;
+      for(let z = b[5] + 1; z >= b[2] - 1; z -= 8){
+        const P = [к.x, к.y, z];
+        if(твёрдо(P, И.рост) || !поОси(P, 2, -8, И.рост)) continue;
+        const опора = кто([P[0], P[1], P[2] - 0.5], И.рост);
+        if(!опора || опора.инстр || P[2] < b[2] - 1) continue;
+        const оценка = к.расстояние + 2 * Math.abs(P[2] - уровень);
+        if(оценка < цена){ цена = оценка; лучшая = P; }
+      }
+    }
+    return лучшая;
+  }
+  function прыгнутьК(i){
+    const т = st.точки[i]; if(!т) return;
+    if(т.границы && т.опора === undefined) т.опора = полПлента(т);
+    if(т.опора === null){ сообщить('На пленте не найдено свободное место для игрока'); return; }
+    поставить(т.опора || т.p, т.рыск, т.имя);
+  }
   function место(P){                                                 // по плану: боковые грани зоны места
     for(const м of st.места){ const b = м.b;
       if(P[0] < b[0] || P[0] > b[3] || P[1] < b[1] || P[1] > b[4] || P[2] < b[2] - 160 || P[2] > b[5] + 160) continue;
@@ -333,6 +361,7 @@ const ПРОГУЛКА = (function(){
           <input type="range" class="pg-chuvstv" min="0.3" max="3" step="0.1"></label>
         <label class="pg-pol">Качество картинки
           <select class="pg-kach">${Object.keys(КАЧЕСТВО).map(k => `<option value="${k}">${k}</option>`).join('')}</select></label>
+        <label class="pg-zones-label"><input type="checkbox" class="pg-zones"> Границы плентов и зон покупки</label>
         <div class="pg-skor"></div>
         <div class="pg-klav">
           <span>W A S D</span>идти<span>мышь</span>смотреть<span>пробел</span>прыжок
@@ -385,7 +414,10 @@ const ПРОГУЛКА = (function(){
     const мат = new THREE.MeshLambertMaterial({ vertexColors: true, map: сетка128() });
     const палитра = база && ПАЛИТРА_CS2.дляКарты(база, мат, () => { if(st && st.o === o) st.грязно = true; });
     const { меши, треугольников, граней } = геометрия(scene, мат, палитра);
-    мирГр.add(...меши, зона(scene, 'func_bomb_target', 0xff4a3a), зона(scene, 'func_buyzone', 0x3aa0ff));
+    const границыЗон = new THREE.Group();
+    границыЗон.add(зона(scene, 'func_bomb_target', 0xff4a3a), зона(scene, 'func_buyzone', 0x3aa0ff));
+    границыЗон.visible = настр.границыЗон;
+    мирГр.add(...меши, границыЗон);
     const солнце = scene.ents.find(e => e.cls === 'light_environment');
     const на = солнце ? солнце.angles : [50, 220, 0], пт = (на[0] || 50) * Math.PI / 180, рк = (на[1] || 220) * Math.PI / 180;
     const Lс = new THREE.DirectionalLight(0xfff1dc, 0.75);
@@ -398,7 +430,10 @@ const ПРОГУЛКА = (function(){
     const точки = [];
     for(const [cls, имя] of [['info_player_terrorist', 'спавн T'], ['info_player_counterterrorist', 'спавн CT']]){
       const e = scene.ents.find(e => e.cls === cls); точки.push(e ? { p: e.at.slice(), рыск: (e.angles[1] || 0) * Math.PI / 180, имя } : null); }
-    scene.ents.filter(e => e.cls === 'func_bomb_target').slice(0, 2).forEach((e, i) => точки.push({ p: центр(e), имя: 'плент ' + 'AB'[i] }));
+    scene.ents.filter(e => e.cls === 'func_bomb_target').slice(0, 2).forEach((e, i) => {
+      const границы = габарит(e.polys.flatMap(p => p.poly.verts));
+      точки.push({p: центр(e), границы, имя: 'плент ' + 'AB'[i]});
+    });
     const места = scene.ents.filter(e => e.cls === 'env_cs_place').flatMap(e => e.polys.map(({poly}) => ({
       имя: e.props.place_name || '', b: габарит(poly.verts), пл: грани(poly).map(g => [g.n[0], g.n[1], g.n[2], g.d]) })));
 
@@ -470,6 +505,12 @@ const ПРОГУЛКА = (function(){
       const P = полПод(x, y);
       if(!P){ сообщить('там нет пола'); return; }
       поставить(P, undefined, место(P) || 'перенос'); продолжить(); });
+    const зоны = o.querySelector('.pg-zones');
+    зоны.checked = границыЗон.visible;
+    зоны.onchange = () => {
+      границыЗон.visible = настр.границыЗон = зоны.checked;
+      st.грязно = true; сохранить();
+    };
     const чв = o.querySelector('.pg-chuvstv'), кач = o.querySelector('.pg-kach');
     чв.value = настр.чувств; o.querySelector('.pg-chv').textContent = '×' + (+настр.чувств).toFixed(1);
     чв.oninput = () => { настр.чувств = +чв.value; o.querySelector('.pg-chv').textContent = '×' + настр.чувств.toFixed(1); сохранить(); };

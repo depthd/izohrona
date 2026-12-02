@@ -143,7 +143,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("portable", "serve"))
     parser.add_argument("--palette", type=Path, required=True, help="Local palette.json")
-    parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "builds/izohrona_v143.html")
+    parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "builds/izohrona_v144.html")
     parser.add_argument("--three", type=Path, required=True, help="Local Three.js r128")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cli", type=Path, help="Source2Viewer-CLI.exe (serve)")
