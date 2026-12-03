@@ -37,7 +37,7 @@ const YARUSY = (() => {
       let n=0;
       for(let x=0;x<W;x++) {
         const i=y*W+x;
-        if(f.rampMask[i] || f.stairMask[i] || f.plan.tun[i]) blocked[i]=1;
+        if(f.rampMask?.[i] || f.stairMask?.[i] || f.plan.tun[i]) blocked[i]=1;
         n+=Boolean(g[i] || blocked[i]);
         occupied[(y+1)*stride+x+1]=occupied[y*stride+x+1]+n;
       }
@@ -117,6 +117,9 @@ const YARUSY = (() => {
     }
     box(0,0,top,L,D,top+16,'floor');
     box(tower,1,high-16,L-tower,D-1,high,'floor');
+    // The rear half of each apartment rests on masonry. Its front edge
+    // is the back wall of the covered public passage below the windows.
+    box(tower,9,0,L-tower,D-1,high-16,'wall');
     // The frontage includes a pair of tall stair windows and a band of gallery windows.
     box(0,0,0,1,1,top,'wall');
     box(1,0,104,8,1,high+40,'wall');
