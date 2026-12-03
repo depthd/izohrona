@@ -53,12 +53,13 @@ const ОСВЕЩЕНИЕ = (() => {
     const mid=браши.length>>1;
     return {b, left:дерево(браши.slice(0,mid)), right:дерево(браши.slice(mid))};
   }
-  function луч(d){ return {d, inv:d.map(k => Math.abs(k)>1e-12 ? 1/k : 1e15)}; }
+  function луч(d){ return {d, inv:d.map(k => Math.abs(k)>1e-12 ? 1/k : 0)}; }
   function закрыт(node,p,r,длина){
     if(!node) return false;
     const b=node.b, inv=r.inv;
     let lo=0, hi=длина;
     for(let i=0;i<3;i++){
+      if(!inv[i]){ if(p[i]<b[i] || p[i]>b[i+3]) return false; continue; }
       const a=(b[i]-p[i])*inv[i], c=(b[i+3]-p[i])*inv[i];
       lo=Math.max(lo,Math.min(a,c)); hi=Math.min(hi,Math.max(a,c));
       if(hi<=lo) return false;
@@ -111,12 +112,23 @@ const ОСВЕЩЕНИЕ = (() => {
     for(let i=1;i<3;i++) if(Math.abs(g.n[i])>Math.abs(g.n[z])) z=i;
     const u=(z+1)%3, v=(z+2)%3;
     const us=g.v.map(p => p[u]), vs=g.v.map(p => p[v]);
-    const u0=Math.min(...us), v0=Math.min(...vs), du=Math.max(...us)-u0, dv=Math.max(...vs)-v0;
+    let u0=Math.min(...us), v0=Math.min(...vs);
+    const u1=Math.max(...us),v1=Math.max(...vs);
+    // Пол разбит на узкие параллельные браши. Одна мировая решётка
+    // даёт одинаковую билинейную интерполяцию с обеих сторон каждого стыка.
+    if(g.n[2]>0.99999999){
+      const cell=шаг/2, phase=cell*0.37;
+      u0=Math.floor((u0-phase)/cell)*cell+phase; v0=Math.floor((v0-phase)/cell)*cell+phase;
+      const w=1+Math.ceil((u1-u0)/cell), h=1+Math.ceil((v1-v0)/cell);
+      return {u,v,z,u0,v0,du:(w-1)*cell,dv:(h-1)*cell,w,h,cell};
+    }
+    const du=u1-u0,dv=v1-v0;
     const размер = d => d<шаг*0.45 ? 1 : Math.min(96,1+Math.ceil(d/шаг));
     return {u,v,z,u0,v0,du,dv,w:размер(du),h:размер(dv)};
   }
   function атлас(грани,мир,свет,maxTexture){
     const width=Math.min(1024,maxTexture), shade=освещённость(мир,свет);
+    const лимит=Math.min(2048,maxTexture);
     let layouts, height;
     for(let шаг=48;;шаг*=2){
       layouts=грани.map(g => ({g,a:участок(g,шаг)})).sort((l,r) => r.a.h-l.a.h);
@@ -126,15 +138,23 @@ const ОСВЕЩЕНИЕ = (() => {
         a.x=x; a.y=y; x+=a.w; row=Math.max(row,a.h);
       }
       height=Math.max(1,y+row);
-      if(height<=maxTexture) break;
+      if(height<=лимит && layouts.every(l => l.a.w<=width)) break;
+      // Минимум общих узлов для горизонтальной грани — четыре.
+      if(шаг>32768){ throw new Error('Слишком много граней для атласа освещения'); }
       if(грани.length>width*maxTexture) throw new Error('Слишком много граней для атласа освещения');
     }
-    const bytes=new Uint8Array(width*height*4);
+    const bytes=new Uint8Array(width*height*4), полы=new Map();
     for(const {g,a} of layouts){
       g.свет=a;
       const n=g.n;
       const radius=Math.max(...g.v.map(p => Math.hypot(p[0]-g.ц[0],p[1]-g.ц[1],p[2]-g.ц[2])));
-      const ближние=свет.лампы.filter(l => Math.hypot(l.p[0]-g.ц[0],l.p[1]-g.ц[1],l.p[2]-g.ц[2])<=radius+Math.min(800,l.range));
+      const ближние=свет.лампы.filter(l => Math.hypot(l.p[0]-g.ц[0],l.p[1]-g.ц[1],l.p[2]-g.ц[2])<=radius+(a.cell || 0)*2+Math.min(800,l.range));
+      let cache;
+      if(a.cell){
+        const z=g.ц[2];
+        if(!полы.has(z)) полы.set(z,new Map());
+        cache=полы.get(z);
+      }
       for(let j=0;j<a.h;j++) for(let i=0;i<a.w;i++){
         const p=[0,0,0];
         p[a.u]=a.u0+a.du*(a.w===1 ? 0.5 : i/(a.w-1));
@@ -144,15 +164,23 @@ const ОСВЕЩЕНИЕ = (() => {
         // может иметь общую вершину. Внешние углы наклонных полигонов
         // прижимаем к их контуру, чтобы за краем не подсвечивало сквозь стену.
         let fraction=1;
-        if(!g.пр) for(let k=0;k<g.v.length;k++){
+        if(!a.cell && !g.пр) for(let k=0;k<g.v.length;k++){
           const b=g.v[k], c=g.v[(k+1)%g.v.length], eu=c[a.u]-b[a.u], ev=c[a.v]-b[a.v];
           const side=(eu*(p[a.v]-b[a.v])-ev*(p[a.u]-b[a.u]))*n[a.z];
           if(side>=0) continue;
           const mid=(eu*(g.ц[a.v]-b[a.v])-ev*(g.ц[a.u]-b[a.u]))*n[a.z];
           fraction=Math.min(fraction,mid/(mid-side));
         }
-        for(let t=0;t<3;t++) p[t]=g.ц[t]+(p[t]-g.ц[t])*fraction+Math.max(-0.7,Math.min(0.7,(g.ц[t]-p[t])*fraction))+n[t]*0.8;
-        const rgb=shade(p,n,ближние), offset=((a.y+j)*width+a.x+i)*4;
+        if(!a.cell){
+          const dist=Math.hypot(p[0]-g.ц[0],p[1]-g.ц[1],p[2]-g.ц[2]);
+          fraction=Math.max(0,fraction-0.8/(dist || 1));
+          for(let t=0;t<3;t++) p[t]=g.ц[t]+(p[t]-g.ц[t])*fraction;
+        }
+        for(let t=0;t<3;t++) p[t]+=n[t]*0.8;
+        const key=cache && (Math.round(p[0]/a.cell)+','+Math.round(p[1]/a.cell));
+        let rgb=cache && cache.get(key);
+        if(!rgb){ rgb=shade(p,n,ближние); if(cache) cache.set(key,rgb); }
+        const offset=((a.y+j)*width+a.x+i)*4;
         for(let t=0;t<3;t++) bytes[offset+t]=Math.round(rgb[t]*255/1.35);
         bytes[offset+3]=255;
       }

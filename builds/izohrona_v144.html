@@ -212,6 +212,27 @@
   #mark{position:fixed; left:16px; top:12px; z-index:4; pointer-events:none;
     font-family:var(--mono); font-size:11px; letter-spacing:.2em; text-transform:uppercase;
     color:#46586b;}
+
+  #routeDialog{color:var(--ink);background:#111b24;border:1px solid #405463;
+    border-radius:12px;width:min(1080px,94vw);max-height:92vh;padding:0;box-shadow:0 16px 70px #0009}
+  #routeDialog::backdrop{background:#050a10cc}
+  .route-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 22px 10px}
+  .route-header h2,.route-data h3{margin:0 0 6px}
+  .route-header code{color:#aac0cf;font-size:12px;overflow-wrap:anywhere}
+  #routeDialog p{font-size:13px;line-height:1.55;margin:9px 0}
+  #routeDialog #routeStatus{margin:0 22px 14px;color:#b9c9d4}
+  .route-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);gap:20px;padding:0 22px 18px}
+  #routePlan{width:100%;height:auto;display:block;background:#0a1017;border:1px solid #344650;border-radius:8px}
+  #routeDialog select{color:#f0f3f5;background:#162631;font:inherit;border:1px solid #45606f;border-radius:5px;padding:5px;max-width:100%;min-width:0}
+  #routeDialog label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:13px}
+  .route-data label select{flex:1}
+  #routeDialog .route-overlay{justify-content:flex-start}
+  .route-data h3{font-size:16px}
+  .route-data table{width:100%;border-collapse:collapse;font:13px var(--mono);margin:7px 0 20px}
+  .route-data th,.route-data td{padding:7px 3px;text-align:left;border-bottom:1px solid #32434f}
+  .route-data details{margin-top:16px;font-size:13px}
+  .route-t{color:#ffa060}.route-ct{color:#70c8ff}
+  @media(max-width:720px){.route-layout{grid-template-columns:1fr;padding:0 12px 12px}.route-header{padding:12px}.route-plot{max-width:540px}}
 </style>
 </head>
 <body>
@@ -245,6 +266,7 @@
         <button class="gen" id="gen">Сгенерировать карту</button>
         <button class="gen alt" id="reroll">↻ Перекатить только укрытия</button>
         <button class="gen alt" id="walk" title="Открыть сгенерированную карту от первого лица. Движение — WASD, обзор — мышью.">🚶 Пройтись по карте</button>
+        <button class="gen alt" id="routeOpen">Маршруты и первый контакт</button>
         <button class="gen" id="vmap" style="margin-top:9px" title="Целая карта сразу для Hammer, без импорта .vmf. Рядом скачивается радар для игры.">⬇ Скачать .vmap</button>
         <button class="gen alt" id="vmf" title="Старый способ: .vmf, который Hammer переводит при импорте. Рядом скачивается радар.">⬇ Скачать .vmf (старый способ)</button>
         <div class="nomer">
@@ -362,7 +384,8 @@
       </div>
 
       <div class="card readout">
-        <h2>Баланс</h2>
+        <h2>Баланс подбора</h2>
+        <button class="mini" id="routeBalance">Время по геометрии карты ↗</button>
         <div id="sites"></div>
         <div class="meta" id="meta"></div>
         <div class="meta" id="audit"></div>
@@ -376,6 +399,37 @@
   </div>
 </div>
 
+<dialog id="routeDialog" aria-labelledby="routeTitle">
+  <header class="route-header"><div><h2 id="routeTitle">Маршруты и первый контакт</h2><code id="routeNumber"></code></div>
+    <button class="mini" id="routeClose" autofocus>Закрыть</button></header>
+  <p id="routeStatus" role="status"></p>
+  <div id="routeResult" hidden>
+    <div class="route-layout">
+      <section class="route-plot">
+        <label>Высота пола <select id="routeLevel"></select></label>
+        <canvas id="routePlan" width="760" height="760" aria-label="План доступных поверхностей, выбранных маршрутов и позиций первого контакта"></canvas>
+        <label class="route-overlay"><input type="checkbox" id="routeAllSpots">Все места первого контакта на плане</label>
+        <p><b class="route-t">● T</b> · <b class="route-ct">● CT</b> · пунктиром показаны обходы · жёлтым выделена линия взгляда</p>
+      </section>
+      <section class="route-data">
+        <h3>Подход к пленту</h3>
+        <table><thead><tr><th>Плент</th><th>T, с</th><th>CT, с</th><th>Раньше</th></tr></thead><tbody id="routeTimes"></tbody></table>
+        <h3>Пара маршрутов</h3>
+        <label class="route-t">T <select id="routeT"></select></label>
+        <label class="route-ct">CT <select id="routeCT"></select></label>
+        <p id="routeHit"></p>
+        <label>Места первого контакта <select id="routeSpot"></select></label>
+        <p id="routeCounts"></p>
+        <details><summary>Как считалось время</summary>
+          <p>Обе стороны стартуют одновременно. Выбирается доступный спавн и первая точка внутри зоны закладки. Основной путь имеет минимальное время на сетке. Для обходов ищутся траектории, расходящиеся хотя бы на 72 юнита.</p>
+          <p>Игрок стоит в полный рост (32 × 72 юнита), движется по ровному полу со скоростью 250 юн/с. Подъём, ступени, лестница, прыжок и спуск имеют свою стоимость. Шаг сетки 32 юнита может пропустить узкие проходы. В модели предусмотрены обычный прыжок и спуск до 192 юнитов.</p>
+          <p>После прихода на плент игрок ждёт. Каждые 0,15 с проверяется открытый отрезок между глазами на высоте 64 юнита. Угол взгляда, тактика и действия игроков в бою неизвестны. Число пар показывает повторяемость позиции среди выбранных путей. Вероятность боя потребовала бы данных матчей.</p>
+          <p id="routeMovement"></p>
+        </details>
+      </section>
+    </div>
+  </div>
+</dialog>
 <script>
 /* ============ ядро: three-lane + не-трубные коридоры + тела зон ============ */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
@@ -2467,6 +2521,147 @@ function computeZones(cur){
   return {zid,wzid,area,tot,junc};
 }
 
+/* Отделка портового квартала. Пути сверены с изображениями из csgo/pak01.
+   Комплект выбирается до печати брашей и загрузки библиотеки во вьювере. */
+const PLACE_FINISHES = (() => {
+  const ashlar = 'de_inferno/stone/inferno_stone_wall_01';
+  const limestone = 'anubis/sandstone01';
+  const wood = 'de_inferno/wood/inferno_wood_floor_01';
+  const iron = 'de_train/hr_train_s2/metal/hrts2_metal_panelling_02';
+  const plaster = 'cs_italy/plaster/italy_plaster_01';
+  const brick = 'de_inferno/brick/inferno_brick_02';
+  const set = (name, wall, floor, cover, trim, accent = trim) =>
+    ({name, wall, floor, cover, trim, accent});
+  return {
+    court: set('Известковый двор', plaster, 'anubis/hr_stone_ground03b_sand', wood, limestone),
+    market: set('Крытый рынок', 'anubis/mudbrick02', 'de_inferno/tile/inferno_tile_floor_04',
+      'anubis/models/market/wood_planks_4', limestone),
+    arcade: set('Аркада', ashlar, 'cs_italy/cobblestone/italy_cobblestone_01', wood, limestone),
+    square: set('Мощёная площадь', 'anubis/hr_stone_wall05_wall02',
+      'de_inferno/ground/inferno_stone_floor_01', iron, limestone),
+    gallery: set('Галерея', 'de_mirage/hr_mirage/mirage_plaster_1', wood, limestone, ashlar),
+    depot: set('Погрузочный двор', brick, 'de_nuke/hr_nuke/hr_asphalt_001', wood, iron,
+      'de_train/hr_train_s2/metal/hrts2_metal_panelling_01'),
+    stores: set('Склад', 'de_mirage/brick/cinderblock_1a',
+      'concrete/hr_c/hr_concrete_floor_001', wood, iron),
+    terrace: set('Терракотовая терраса', 'de_inferno/plaster/inferno_plaster_facade_01_basic',
+      'de_inferno/ground/inferno_herringbone_ground_01', wood, limestone, 'de_inferno/ground/inferno_tile_trim_01')
+  };
+})();
+
+function landmarkFinish(kind, finish) {
+  if(kind==='barrels' || kind==='truck') return PLACE_FINISHES.depot.trim;
+  if(kind==='pillar' || kind==='wallg') return finish.wall;
+  if(kind==='deck' || kind==='canopy') return PLACE_FINISHES.gallery.floor;
+  return finish.cover;
+}
+
+function planPlaceFinishes(cur, zones, width, height) {
+  const {court, market, arcade, square, gallery, depot, stores, terrace} = PLACE_FINISHES;
+  const sets = Object.values(PLACE_FINISHES);
+  const regions = [court, market, arcade, square, terrace, depot, stores];
+  const anchor = {BombsiteA:terrace, BombsiteB:depot, CTSpawn:stores, TSpawn:court, Middle:square};
+  const use = {truck:[depot,stores], barrels:[stores,depot], stack:[market,stores],
+    crate1:[market,gallery], canopy:[market,arcade], pillar:[arcade,gallery],
+    deck:[gallery,market], wallg:[court,arcade]};
+  const chosen = [];
+  const places = cur.places;
+  const zoneAt = i => regions[REGOF[zones.zid[i]]] || square;
+  const list = places?.list || [];
+  // Именованные узлы сохраняют назначение. Соседи подбирают прежде всего
+  // другую кладку, затем подходящий помещению комплект, затем другой настил.
+  const ordered = list.slice().sort((a,b) => Number(!!anchor[b.им])-Number(!!anchor[a.им]) ||
+    b.area-a.area || a.id-b.id);
+  for (const p of ordered) {
+    const local = zoneAt(p.y*width+p.x);
+    const narrow = Math.max(p.w,p.h) >= 2*Math.min(p.w,p.h);
+    const indoor = cur.plan?.tun?.[p.y*width+p.x];
+    const preference = [...new Set([...(use[p.lm] || (indoor ? [gallery,stores] : narrow ? [arcade,gallery] : [])),
+      local, court, market, stores, square, gallery, arcade])];
+    const neighbors = [...p.nb].map(id => chosen[id]).filter(Boolean);
+    const score = (s,i) => i + neighbors.reduce((cost,n) =>
+      cost + (n.wall===s.wall ? 40 : 0) + (n.floor===s.floor ? 4 : 0), 0);
+    chosen[p.id] = anchor[p.им] || preference.reduce((best,s,i) =>
+      score(s,i)<score(best,preference.indexOf(best)) ? s : best);
+  }
+  const count = width*height, ground = new Uint8Array(count);
+  const at = i => chosen[places?.pid[i]] || zoneAt(i);
+  for (let i=0;i<count;i++) if (cur.g[i]) ground[i]=sets.indexOf(at(i));
+
+  // У узкой двери есть поперечный каменный порог. Замеряем фактический
+  // просвет в растре и проверяем разные помещения по обе стороны.
+  const floorPaths = [...sets.map(s=>s.floor), court.trim];
+  const threshold = sets.length;
+  const cell = cur.CELL || CELL;
+  const depth = Math.max(1,Math.round(96/cell));
+  const inside = (x,y) => x>=0 && x<width && y>=0 && y<height;
+  const open = (x,y) => inside(x,y) && cur.g[y*width+x];
+  for (const d of cur.plan?.doors || []) {
+    const dx = Number(d.axis==='Y'), dy=1-dx;
+    let x=d.x, y=d.y;
+    for (let k=0;k<d.w && !open(x,y);k++) { x+=dx; y+=dy; }
+    if (!open(x,y)) continue;
+    while (open(x-dx,y-dy)) { x-=dx; y-=dy; }
+    let span=1;
+    while (open(x+span*dx,y+span*dy)) span++;
+    if (span*cell>192 || span*cell<64) continue;
+    const cx=x+(span>>1)*dx, cy=y+(span>>1)*dy;
+    if (!open(cx-depth*dy,cy-depth*dx) || !open(cx+depth*dy,cy+depth*dx)) continue;
+    const near=at((cy-depth*dx)*width+cx-depth*dy), far=at((cy+depth*dx)*width+cx+depth*dy);
+    if (near===far) continue;
+    for(let k=0;k<span;k++) {
+      const sx=x+k*dx, sy=y+k*dy;
+      ground[sy*width+sx]=threshold;
+      // Подводим оба настила к порогу даже при косой границе клеток места.
+      for(const sign of [-1,1]) {
+        const key=sets.indexOf(sign<0 ? near : far);
+        for(let d=1;d<=depth;d++) {
+          const xx=sx+sign*d*dy, yy=sy+sign*d*dx, i=yy*width+xx;
+          if(!open(xx,yy) || ground[i]===threshold || (at(i)!==near && at(i)!==far)) break;
+          ground[i]=key;
+        }
+      }
+    }
+  }
+
+  // Улица определяет обе стороны стены независимо. Сначала голосует весь
+  // непрерывный прямой фасад между поворотами, затем каждый браш читает его.
+  const edge = [new Uint8Array(count), new Uint8Array(count), new Uint8Array(count), new Uint8Array(count)];
+  const directions = [[-1,0],[1,0],[0,-1],[0,1]];
+  function winner(votes) {
+    let best=0;
+    for(let i=1;i<votes.length;i++) if(votes[i]>votes[best]) best=i;
+    return best;
+  }
+  for(const [side,[dx,dy]] of directions.entries()) {
+    const tx=Math.abs(dy), ty=Math.abs(dx), step=ty*width+tx;
+    const onEdge=(x,y)=>inside(x,y) && !open(x,y) && open(x+dx,y+dy);
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      if(!onEdge(x,y) || onEdge(x-tx,y-ty)) continue;
+      const votes=new Uint32Array(sets.length+1), start=y*width+x;
+      let len=0;
+      while(onEdge(x+len*tx,y+len*ty)) {
+        const neighbor=start+len*step+dy*width+dx;
+        votes[sets.indexOf(at(neighbor))+1]++;
+        len++;
+      }
+      const owner=winner(votes);
+      for(let k=0;k<len;k++) edge[side][start+k*step]=owner;
+    }
+  }
+  function wall(x,y,w,h, fallback) {
+    const faces=directions.map(([dx,dy],side)=>{
+      const start=(y+(dy>0?h-1:0))*width+x+(dx>0?w-1:0);
+      const step=dx?width:1, len=dx?h:w, votes=new Uint32Array(sets.length+1);
+      for(let k=0;k<len;k++){ const owner=edge[side][start+k*step]; if(owner) votes[owner]++; }
+      return sets[winner(votes)-1]?.wall;
+    });
+    const main=faces.find(Boolean) || fallback.wall;
+    return {t:{p:fallback.trim,s:8},w:{p:main,s:8},b:{p:main,s:8},
+      sides:faces.map(p=>p||main)};
+  }
+  return {at, region:z=>regions[REGOF[z]] || square, ground, floorPaths, wall};
+}
 /* ============ рендер ============ */
 const cv=document.getElementById('map'), ctx=cv.getContext('2d');
 let cur=null; const opts={heat:true,height:false,routes:true,cover:true,labels:true,struct:true,zones:false,places:true};
@@ -3364,7 +3559,7 @@ function detRefine(src){
           const nx=x-(w>>1)+ox, ny=y-(h>>1)+oy;
           if(!inb(nx,ny)||!gf[ix(nx,ny)]||стоит[ix(nx,ny)]) ok=false; }
         if(ok){ const нов={x:x-(w>>1), y:y-(h>>1), w, h, kind:'crate',
-                          hgt:(rng()<0.45?40:64), rot:0};
+                          hgt:(rng()<0.45?40:64), rot:0, courtCover:true};
           cov.push(нов); put++; stat.fill++;
           for(let oy=0;oy<h;oy++)for(let ox=0;ox<w;ox++){
             const nx=нов.x+ox, ny=нов.y+oy; if(inb(nx,ny)) стоит[ix(nx,ny)]=1; } }
@@ -4849,6 +5044,144 @@ function paint(){ const m=cur.m;
     `Ротация A↔B: <b>${f1(m.rot)} с</b> <span style='color:#7d92a4'>(цель 12–16)</span><br>Симметрия плентов: <b>${f2(Math.abs(m.mA-m.mB))} с</b> · колец <b>${cur.rings?cur.rings.length:0}</b><br>`+
     `seed геометрии <b>${cur.seed}</b> · укрытий <b>${cur.coverSeed}</b>`;
 }
+/* На площадке хранения длинные стороны тары стоят параллельно. Для машины
+   и штабеля назначение известно по самому предмету. */
+function storageGroups(cover, landmarks, unit) {
+  const crates=cover.filter(c=>c.kind!=='wall' && !c.courtCover);
+  const storage=landmarks.filter(l=>['truck','stack','barrels'].includes(l.k));
+  const near=(a,b)=>{
+    const dx=Math.max(0,a.x-b.x-(b.w||1),b.x-a.x-(a.w||1));
+    const dy=Math.max(0,a.y-b.y-(b.h||1),b.y-a.y-(a.h||1));
+    return Math.hypot(dx,dy)*unit<=144;
+  };
+  return new Set(crates.filter(c=>storage.some(l=>near(c,l)) ||
+    crates.some(b=>b!==c && ((c.w||1)>=(c.h||1))===((b.w||1)>=(b.h||1)) && near(c,b))));
+}
+
+/* u вдоль фасада, v в глубину стены. Координаты деталей в юнитах VMF. */
+function facadeBox(emit, x, y, ux, uy, vx, vy) {
+  return (u0,v0,z0,u1,v1,z1,mat,fit) => {
+    const ax=x+u0*ux+v0*vx, ay=y+u0*uy+v0*vy;
+    const bx=x+u1*ux+v1*vx, by=y+u1*uy+v1*vy;
+    emit(Math.min(ax,bx),Math.min(ay,by),z0,Math.max(ax,bx),Math.max(ay,by),z1,mat,fit);
+  };
+}
+
+/* Выбираем длинную сторону стены с ровным полом и свободным подходом. */
+function chooseFrontages(rects, width, height, unit, floor, surface, occupied) {
+  const candidates=[];
+  for(const r of rects) {
+    for(const [ox,oy,dx,dy,n,depth] of [
+      [r.x,r.y-1,0,-1,r.w,r.h], [r.x,r.y+r.h,0,1,r.w,r.h],
+      [r.x-1,r.y,-1,0,r.h,r.w], [r.x+r.w,r.y,1,0,r.h,r.w]
+    ]) {
+      if(n*unit<144 || depth*unit<48) continue;
+      const tx=dx===0?1:0, ty=1-tx;
+      let start=0, low=Infinity, high=-Infinity;
+      function finish(end) {
+        const length=(end-start)*unit;
+        if(length>=144 && high+192<r.top-(r.terr?64:0)) {
+          const center=(start+end)/2;
+          candidates.push({r,dx,dy,tx,ty,n,depth,start,end,low,high,length,
+            cx:(ox+tx*center)*unit,cy:(oy+ty*center)*unit});
+        }
+      }
+      for(let k=0;k<n;k++) {
+        const x=ox+k*tx, y=oy+k*ty;
+        let z=NaN;
+        for(let j=0;j<Math.ceil(64/unit);j++) {
+          const xx=x+dx*j, yy=y+dy*j, i=yy*width+xx;
+          if(xx<0||yy<0||xx>=width||yy>=height||!floor[i]||occupied[i]) { z=NaN; break; }
+          if(!j) z=surface[i];
+        }
+        if(!Number.isFinite(z) || Math.max(high,z)-Math.min(low,z)>24) {
+          finish(k); start=Number.isFinite(z)?k:k+1; low=Infinity; high=-Infinity;
+        }
+        if(Number.isFinite(z)) { low=Math.min(low,z); high=Math.max(high,z); }
+      }
+      finish(n);
+    }
+  }
+  candidates.sort((a,b)=>b.length-a.length);
+  const fronts=new Map();
+  for(const f of candidates) {
+    if(fronts.has(f.r)) continue;
+    if(Array.from(fronts.values()).some(p=>Math.hypot(p.cx-f.cx,p.cy-f.cy)<400)) continue;
+    fronts.set(f.r,f);
+  }
+  return fronts;
+}
+
+/* Простенки, ставни и перемычки занимают разные объёмы исходной стены. */
+function emitFrontage(f, unit, wx, wy, bottom, top, masonry, shutter, trim, emit) {
+  const {dx,dy,tx,ty,r}=f;
+  const x=dx>0?r.x+r.w:r.x, y=dy>0?r.y+r.h:r.y;
+  const part=facadeBox(emit,wx(x),wy(y),tx,-ty,-dx,dy);
+  const width=f.n*unit, depth=f.depth*unit, pair=f.length>=256;
+  const span=pair?Math.min(312,f.length-32):Math.min(144,f.length-32);
+  const a=Math.round(((f.start+f.end)*unit-span)/2), b=a+span;
+  const sill=Math.max(bottom+1,Math.round(pair?f.high+64:f.low-4)), head=Math.round(f.high+(pair?160:136));
+  const reveal=pair?20:6;
+  part(0,0,bottom,a,depth,top,masonry);
+  part(b,0,bottom,width,depth,top,masonry);
+  part(a,0,bottom,b,depth,sill,masonry);
+  part(a,0,head,b,depth,head+16,trim);
+  part(a,0,head+16,b,depth,top,masonry);
+  const mid=Math.round((a+b)/2);
+  if(pair) {
+    part(a,reveal,sill,mid-10,depth,head,shutter,'a');
+    part(mid-10,0,sill,mid+10,depth,head,masonry);
+    part(mid+10,reveal,sill,b,depth,head,shutter,'a');
+  } else {
+    part(a,reveal,sill,mid-2,depth,head,shutter,'a');
+    part(mid-2,reveal+3,sill,mid+2,depth,head,trim);
+    part(mid+2,reveal,sill,b,depth,head,shutter,'a');
+  }
+  return pair?'windows':'loading';
+}
+
+/* Ступенчатая арка опирается на обе стены реального проёма. */
+function emitPassage(d, width, height, unit, floor, wall, surface, ceiling, wx, wy, emit, jamb, lintel, frame) {
+  const acrossX=d.axis==='Y', origin=acrossX?d.x:d.y;
+  const row=acrossX?d.y:d.x, limit=acrossX?width:height, other=acrossX?height:width;
+  if(origin<0||row<1||row>=other-1) return false;
+  const index=(u,v)=>acrossX?v*width+u:u*width+v;
+  let a=origin, stop=Math.min(limit,origin+d.w);
+  while(a<stop&&!floor[index(a,row)]) a++;
+  if(a>=stop) return false;
+  let b=a+1;
+  while(a>0&&floor[index(a-1,row)]) a--;
+  while(b<limit&&floor[index(b,row)]) b++;
+  const span=(b-a)*unit;
+  if(a<1||b>=limit||span<96||span>288||a<origin-2||b>stop+2) return false;
+  const thickness=Math.min(unit,32);
+  if(!wall[index(a-1,row)]||!wall[index(b,row)]) return false;
+  let low=Infinity, high=-Infinity, roof=Infinity;
+  for(let u=a;u<b;u++) {
+    for(let v=row-1;v<=row+1;v++) {
+      const i=index(u,v);
+      if(!floor[i]) return false;
+      low=Math.min(low,surface[i]); high=Math.max(high,surface[i]); roof=Math.min(roof,ceiling[i]);
+    }
+  }
+  if(high-low>48) return false;
+  const spring=Math.round(high)+128, crown=spring+24;
+  if(crown+24>roof) return false;
+  const x=wx(acrossX?a:row)+(acrossX?0:(unit-thickness)/2);
+  const y=wy(acrossX?row:a)-(acrossX?(unit-thickness)/2:0);
+  const part=facadeBox(emit,x,y,acrossX?1:0,acrossX?0:-1,acrossX?0:1,acrossX?-1:0);
+  const lip=frame?Math.min(8,Math.max(0,(span-112)/2)):0;
+  if(lip>0) {
+    part(0,0,Math.floor(surface[index(a,row)]),lip,thickness,spring,jamb);
+    part(span-lip,0,Math.floor(surface[index(b-1,row)]),span,thickness,spring,jamb);
+  }
+  for(const [off,h,inset] of [[0,12,16],[12,24,28]]) {
+    part(0,0,spring+off,inset,thickness,spring+h,jamb);
+    part(span-inset,0,spring+off,span,thickness,spring+h,jamb);
+  }
+  part(0,0,crown,span,thickness,crown+24,lintel);
+  return true;
+}
 /* ===== v92. ПАНЕЛЬ ПОКАЗАНИЙ =====
    ВНИМАНИЕ: числа считаются на сетке генератора 96u по маске проходимости.
    Они сравнимы МЕЖДУ прогонами генератора (тумблер вкл/выкл, режим A/B),
@@ -5056,6 +5389,7 @@ function buildDetail(r, cfg){
   f.m=Object.assign({},r.m); refineFields(f);
   try{ const mf=measure(f.g,f.px,cfg.CTtarget,f.zfield);
     if(mf){ f.mFine=mf; f.drift={A:mf.mA-r.m.mA, B:mf.mB-r.m.mB}; } }catch(e){ f.mFine=null; }
+  YARUSY.plan(f);
   f.det.ms=Math.round(performance.now()-t0);
   return f;
 }
@@ -5235,6 +5569,161 @@ document.getElementById('tUVall').onchange=e=>{ V127.all=e.target.checked; };
   const sUnit=document.getElementById('sUnit'), vUnit=document.getElementById('vUnit');
   sUnit.oninput=()=>{ vUnit.textContent=sUnit.value; };
   sUnit.onchange=()=>{ V127.unit=+sUnit.value; }; }
+/* A street entrance consumes an actual flat apron in the old plan. Behind it
+   the building occupies unused masonry. Local u follows the facade, v goes
+   into the building. Dimensions below are in 16u detail cells. */
+const YARUSY = (() => {
+  const S = 16, tower = 9;
+  const basis = [[1,0,0,1], [0,1,-1,0], [-1,0,0,-1], [0,-1,1,0]];
+  function gridPoint(p,u,v) {
+    const [a,b,c,d] = basis[p.dir];
+    return [p.x+a*u+c*v, p.y+b*u+d*v];
+  }
+  function world(p,u,v,z) {
+    const [x,y] = gridPoint(p,u,v);
+    return [x*S,(p.H-y)*S,p.z+z];
+  }
+  function rect(p,u,v,U,V) {
+    const [x,y] = gridPoint(p,u,v), [X,Y] = gridPoint(p,U,V);
+    return [Math.min(x,X),Math.min(y,Y),Math.max(x,X),Math.max(y,Y)];
+  }
+  function plan(f) {
+    if (!THRU || f.CELL !== S) return;
+    const {W,H,g,zfield} = f, blocked = new Uint8Array(g.length);
+    function mark(x,y,X,Y) {
+      for(let j=Math.max(0,y);j<Math.min(H,Y);j++)
+        blocked.fill(1,j*W+Math.max(0,Math.min(W,x)),j*W+Math.max(0,Math.min(W,X)));
+    }
+    for (const q of [...f.cover,...f.lmarks]) mark(q.x-1,q.y-1,q.x+(q.w||1)+1,q.y+(q.h||1)+1);
+    for (const q of f.plan.builds) mark(q.x0-1,q.y0-1,q.x1+1,q.y1+1);
+    for (const q of f.palaces) mark(q.x0-1,q.y0-1,q.x1+2,q.y1+2);
+    for (const q of f.plan.doors) mark(q.x-3,q.y-3,q.x+(q.w||1)+3,q.y+(q.w||1)+3);
+    for (const k of ['A','B','T','CT']) {
+      const q = f.px[k];
+      mark(q.x-10,q.y-10,q.x+11,q.y+11);
+    }
+    // Summed footprint: reject existing rooms, protected brushes and the sky boundary.
+    const stride=W+1, occupied=new Uint32Array(stride*(H+1));
+    for(let y=0;y<H;y++) {
+      let n=0;
+      for(let x=0;x<W;x++) {
+        const i=y*W+x;
+        if(f.rampMask?.[i] || f.stairMask?.[i] || f.plan.tun[i]) blocked[i]=1;
+        n+=Boolean(g[i] || blocked[i]);
+        occupied[(y+1)*stride+x+1]=occupied[y*stride+x+1]+n;
+      }
+    }
+    function vacant([x,y,X,Y]) {
+      return x>=3 && y>=3 && X<=W-3 && Y<=H-3 &&
+        occupied[Y*stride+X]-occupied[y*stride+X]-occupied[Y*stride+x]+occupied[y*stride+x]===0;
+    }
+    const height=i=>Math.round(zfield[i]*72/8)*8;
+    // Both the six-cell mouth and several player lengths in front must already be floor.
+    function apron(p,r) {
+      const [x,y,X,Y]=rect(p,...r);
+      if(x<2 || y<2 || X>W-2 || Y>H-2) return null;
+      const z=height(y*W+x);
+      for(let j=y;j<Y;j++) for(let i=x;i<X;i++) {
+        const k=j*W+i;
+        if(!g[k] || blocked[k] || height(k)!==z) return null;
+      }
+      return z;
+    }
+    const rng=mulberry32((f.seed^0x630b91d3)>>>0);
+    let best=null, bestScore=-Infinity;
+    for(let dir=0;dir<4;dir++) for(let y=3;y<H-3;y++) for(let x=3;x<W-3;x++) {
+      const p={x,y,dir,H}, [fx,fy]=gridPoint(p,4.5,-0.5), [ix,iy]=gridPoint(p,4.5,0.5);
+      if(!g[Math.floor(fy)*W+Math.floor(fx)] || g[Math.floor(iy)*W+Math.floor(ix)]) continue;
+      const z=apron(p,[1,-5,8,0]);
+      if(z===null) continue;
+      for(const len of [26,32,40,48]) for(const rises of [8,9]) {
+        const depth=6+2*rises+5;
+        const footprint=rect(p,0,0,len,depth);
+        if(!vacant(footprint)) continue;
+        for(const sideExit of [true,false]) {
+          // Opposite street / corner exit if available, otherwise two doors on a frontage.
+          const right=sideExit?[len,1,len+5,7]:[len-8,-5,len-1,0];
+          const z2=apron(p,right);
+          if(z2===null || Math.abs(z2-z)>16) continue;
+          let exposure=0;
+          for(let u=tower;u<len-tower;u++) {
+            const [sx,sy]=gridPoint(p,u+0.5,-0.5);
+            exposure+=!!g[Math.floor(sy)*W+Math.floor(sx)];
+          }
+          const score=rng()*18+exposure*0.6+(sideExit?12:0)+len*0.18;
+          if(score>bestScore) {bestScore=score; best={...p,z,len,depth,rises,sideExit,z2};}
+        }
+      }
+    }
+    if(!best) return;
+    const p=f.yarusy=best, [x,y,X,Y]=rect(p,0,0,p.len,p.depth);
+    for(let j=y;j<Y;j++) {
+      g.fill(1,j*W+x,j*W+X);
+      zfield.fill(p.z/72,j*W+x,j*W+X);
+    }
+    p.paths=paths(p);
+  }
+
+  // Anchors are foot positions in VMF coordinates. No invisible link is exported.
+  function paths(p) {
+    const L=p.len,D=p.depth,h=p.rises*S, r=L-4.5, P=(u,v,z=0)=>world(p,u,v,z);
+    const streetA=P(4.5,-4), streetB=p.sideExit?P(L+4,4,p.z2-p.z):P(r,-4,p.z2-p.z);
+    const start=[streetA,P(4.5,4)], finish=[P(r,4),streetB];
+    const mid=P(L/2,4);
+    const leftBay=(tower+L/2)/2, rightBay=(L/2+1+L-tower)/2;
+    return {
+      lower:[...start,mid,...finish],
+      upper:[...start,P(4.5,D-3,h),P(leftBay,D-3,h),P(leftBay,4,h),
+             P(L/2,4,h),P(rightBay,4,h),P(rightBay,D-3,h),P(r,D-3,h),...finish],
+      overlap:[mid,P(L/2,4,h)]
+    };
+  }
+  function emit(p,put) {
+    if(!p) return;
+    const L=p.len,D=p.depth,high=p.rises*S,top=high+144;
+    function box(u,v,z,U,V,Z,mat) {
+      const a=world(p,u,v,z), b=world(p,U,V,Z);
+      put(Math.min(a[0],b[0]),Math.min(a[1],b[1]),a[2],
+          Math.max(a[0],b[0]),Math.max(a[1],b[1]),b[2],mat);
+    }
+    box(0,0,top,L,D,top+16,'floor');
+    box(tower,1,high-16,L-tower,D-1,high,'floor');
+    // The rear half of each apartment rests on masonry. Its front edge
+    // is the back wall of the covered public passage below the windows.
+    box(tower,9,0,L-tower,D-1,high-16,'wall');
+    // The frontage includes a pair of tall stair windows and a band of gallery windows.
+    box(0,0,0,1,1,top,'wall');
+    box(1,0,104,8,1,high+40,'wall');
+    box(0,0,top-32,L,1,top,'wall');
+    box(8,0,0,L-8,1,high+56,'wall');
+    for(let u=8;u<L-8;u+=7) box(u,0,high+56,u+1,1,top-32,'wall');
+    if(p.sideExit) box(L-8,0,0,L-1,1,high+40,'wall');
+    else box(L-8,0,104,L-1,1,high+40,'wall');
+    box(L-1,0,0,L,1,top,'wall');
+    box(0,D-1,0,L,D,top,'wall');
+    box(0,1,0,1,D-1,top,'wall');
+    if(p.sideExit) {
+      box(L-1,1,104,L,7,top,'wall');
+      box(L-1,7,0,L,D-1,top,'wall');
+    } else box(L-1,1,0,L,D-1,top,'wall');
+    // Each tower has a low door at the foot and a second door on the upper landing.
+    for(const [a,b,j] of [[1,tower,tower-1],[L-tower,L-1,L-tower]]) {
+      box(j,1,104,j+1,7,top,'wall');
+      box(j,7,0,j+1,D-6,top,'wall');
+      box(j,D-6,0,j+1,D-1,high,'wall');
+      box(j,D-6,high+112,j+1,D-1,top,'wall');
+      const lo=a===1?a:a+1, hi=a===1?b-1:b;
+      for(let n=0;n<p.rises;n++) box(lo,6+2*n,0,hi,8+2*n,(n+1)*S,'step');
+      box(lo,D-5,0,hi,D-1,high,'floor');
+    }
+    // Transverse partition makes the two upper bays turn towards the lit frontage.
+    if(L>=32) {
+      box(L/2,1,high+112,L/2+1,8,top,'wall');
+      box(L/2,8,high,L/2+1,D-1,top,'wall');
+    }
+  }
+  return {plan,emit};
+})();
 /* ============ VMF-экспорт в браузере (VIS-чистый, с высотами) ============ */
 function buildVMF(cur){
   const ramps=RAMPS;
@@ -5484,10 +5973,10 @@ function buildVMF(cur){
     const ut=U.ut, vt=U.vt, ub=U.ub, vb=U.vb, uY=U.uY, uXw=U.uX, vw=U.vw;
     const s=[ S6(`${x0} ${y1} ${z1}`,`${x1} ${y1} ${z1}`,`${x1} ${y0} ${z1}`,mp(qq.t),ut,vt),
       S6(`${x0} ${y0} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y1} ${z0}`,mp(qq.b),ub,vb),
-      S6(`${x0} ${y1} ${z1}`,`${x0} ${y0} ${z1}`,`${x0} ${y0} ${z0}`,mp(qq.w),uY,vw),
-      S6(`${x1} ${y1} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y0} ${z1}`,mp(qq.w),uY,vw),
-      S6(`${x1} ${y1} ${z1}`,`${x0} ${y1} ${z1}`,`${x0} ${y1} ${z0}`,mp(qq.w),uXw,vw),
-      S6(`${x1} ${y0} ${z0}`,`${x0} ${y0} ${z0}`,`${x0} ${y0} ${z1}`,mp(qq.w),uXw,vw)];
+      S6(`${x0} ${y1} ${z1}`,`${x0} ${y0} ${z1}`,`${x0} ${y0} ${z0}`,qq.sides?.[0] || mp(qq.w),uY,vw),
+      S6(`${x1} ${y1} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y0} ${z1}`,qq.sides?.[1] || mp(qq.w),uY,vw),
+      S6(`${x1} ${y1} ${z1}`,`${x0} ${y1} ${z1}`,`${x0} ${y1} ${z0}`,qq.sides?.[2] || mp(qq.w),uXw,vw),
+      S6(`${x1} ${y0} ${z0}`,`${x0} ${y0} ${z0}`,`${x0} ${y0} ${z1}`,qq.sides?.[3] || mp(qq.w),uXw,vw)];
     return `\tsolid\n\t{\n\t"id" "${sid}"\n${s.join("\n")}\n\t\teditor { "color" "${q.col}" }\n\t}`; }
 
   /* v116. ИНСТРУМЕНТАЛЬНЫЕ БРАШИ МИМО ВЫЧИТАНИЯ.
@@ -5585,6 +6074,8 @@ function buildVMF(cur){
         let h=1,ok=true; while(y+h<H&&(!maxH||h<maxH)&&ok){ for(let xx=x;xx<x+w;xx++) if(!mask[(y+h)*W+xx]||used[(y+h)*W+xx]){ok=false;break;} if(ok)h++; }
         for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)used[yy*W+xx]=1; R.push([x,y,w,h]); } }
     return R; }
+  const decor=cur.__decor={windows:0,loading:0,roofs:0,arches:0,barriers:0};
+  const emit=(...args)=>solids.push(box(...args));
   const solids=[]; const DEGEN=[]; cur.__degen=DEGEN; const BOXREG=true;
   let БОРТОВ=0;                       // сколько ящиков получили раму по рёбрам
   /* v136: выключатель отдельного эмиттера для контрфакта, см. tools/oba.py */
@@ -5601,7 +6092,16 @@ function buildVMF(cur){
     ZE[z]=ZCOL[z].join(' '); }
   const BULK={t:{p:matOf(3,'w'),s:UVS},w:{p:matOf(3,'w'),s:UVS},b:{p:matOf(3,'w'),s:UVS}};   // внутренние массивы стен: нейтраль мида
   const zAt=i=>{ const v=Z.zid[i]; return v===255?MIDZONE():v; };
-  const wzAt=i=>Z.wzid[i];
+  const plan=cur.plan||(cur.plan=planStructures(cur,TUNP));
+  const finishes=V79.pal && planPlaceFinishes(cur,Z,W,H);
+  const surface=p=>({p,s:8}); // период 128u, начало в мировом нуле
+  const solidMat=p=>{ const m=surface(p); return {t:m,w:m,b:m}; };
+  const floorKey=i=>finishes ? finishes.ground[i] : zAt(i);
+  const floorMat=(key,i)=>finishes ? {t:surface(finishes.floorPaths[key]),
+    w:surface(finishes.at(i).trim),b:surface(finishes.at(i).trim)} : ZF[key];
+  const floorAt=i=>floorMat(floorKey(i),i);
+  const facade=(x,y,w,h,zi)=>finishes ? finishes.wall(x,y,w,h,finishes.region(zi)) :
+    (zi===255 ? BULK : ZW[zi]);
   // площадка плента (3x3 вокруг точки закладки) получает материал плента — единственное
   // насыщенное пятно в зоне, видно откуда угодно.
   const siteCell=new Uint8Array(W*H);
@@ -5616,7 +6116,14 @@ function buildVMF(cur){
   if(LMARK) for(const j of Z.junc){ const i=j.y*W+j.x; if(g[i]&&!siteCell[i]) lmCell[i]=1; }
   const PCLIP="TOOLS/TOOLSPLAYERCLIP";   // v70: держит игрока, пропускает пули и гранаты
   const FLOORMAT=ZF[3], WALLMAT=BULK, COVMAT=ZC[3];   // дефолты для структур, у которых зона не определена
-  const plan=cur.plan||(cur.plan=planStructures(cur,TUNP));
+  if(cur.yarusy){
+    const p=cur.yarusy, [x,y]=p.paths.lower[0];
+    const i=Math.floor(H-y/S)*W+Math.floor(x/S), zi=zAt(i);
+    const finish=finishes && finishes.at(i);
+    const materials=finish ? {wall:solidMat(finish.wall),floor:floorAt(i),step:solidMat(finish.trim)} :
+      {wall:ZW[zi],floor:ZF[zi],step:ZP[zi]};
+    YARUSY.emit(p,(x,y,z,X,Y,Z,role)=>solids.push(box(x,y,z,X,Y,Z,materials[role])));
+  }
   // плато паласов: исключаем из клин-мешера (иначе обрыв размажется в пандус) и кладём плоскими коробками
   const pal=new Uint8Array(W*H);
   if(cur.palaces) for(const p of cur.palaces) for(let y=p.y0;y<=p.y1;y++)for(let x=p.x0;x<=p.x1;x++) pal[y*W+x]=1;
@@ -5658,18 +6165,18 @@ function buildVMF(cur){
     if(!V132.plain) for(const p of FP){ if(p.ax==='F') continue;
       const X0=wx(p.x0), X1=wx(p.x1+1), Y0=wy(p.y1+1), Y1=wy(p.y0);
       if(X1-X0<1 || Y1-Y0<1) continue;
-      const zi=zAt(((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1)); ECOL=ZE[zi];   // v58: пандус наследует зону
+      const center=((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1), zi=zAt(center); ECOL=ZE[zi];   // v58: пандус наследует зону
       /* Верх клина линеен: у wedgeX ta стоит на X0 и tb на X1, у wedgeY ta на Y0
          и tb на Y1. Значит поверхность в центре клетки берётся ровно так же. */
       if(p.ax==='X'){ const zL=p.rev?p.zB:p.zA, zR=p.rev?p.zA:p.zB;
         const ta=qz(zL), tb=qz(zR);
-        solids.push(wedgeX(X0,Y0,baseZ, X1,Y1, ta, tb, ZF[zi]));
+        solids.push(wedgeX(X0,Y0,baseZ, X1,Y1, ta, tb, floorAt(center)));
         for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
           for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++)
             SURF[y*W+x]=ta+(tb-ta)*((wx(x)+hc-X0)/Math.max(1,X1-X0)); }
       else { const zN=p.rev?p.zA:p.zB, zS=p.rev?p.zB:p.zA;
         const ta=qz(zN), tb=qz(zS);
-        solids.push(wedgeY(X0,Y0,baseZ, X1,Y1, ta, tb, ZF[zi]));
+        solids.push(wedgeY(X0,Y0,baseZ, X1,Y1, ta, tb, floorAt(center)));
         for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
           for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++)
             SURF[y*W+x]=ta+(tb-ta)*((wy(y+1)+hc-Y0)/Math.max(1,Y1-Y0)); }
@@ -5688,13 +6195,11 @@ function buildVMF(cur){
            особым (sf=1). В игре это читается как детские опознавательные знаки —
            цветные квадраты на полу. Убрано: пол везде обычный, материал зоны.
            Косяки дверей и лендмарки-габариты остаются, красится только пол. */
-        const k=qz(zf[i])+'|'+zAt(i)+'|0'; (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
-      for(const k in lv){ const pr=k.split('|'), zt=parseInt(pr[0]), zi=+pr[1], sf=+pr[2];
-        ECOL=ZE[zi];
-        const km={p:matOf(zi,'k'),s:UVS};
-        const mat = sf===2 ? {t:km,w:{p:matOf(zi,'t'),s:UVS},b:{p:matOf(zi,'t'),s:UVS}} : (sf?ZP[zi]:ZF[zi]);
-        for(const [x,y,w,h] of greedy(lv[k]))
-          solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),zt, mat)); } ECOL="0 180 220"; }
+        const k=qz(zf[i])+'|'+floorKey(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
+      for(const k in lv){ const [zt,key]=k.split('|').map(Number);
+        for(const [x,y,w,h] of greedy(lv[k])){ const i=y*W+x;
+          ECOL=ZE[zAt(i)];
+          solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),zt,floorMat(key,i))); } } ECOL="0 180 220"; }
   } else
   { const rmp=cur.rampMask||new Uint8Array(W*H), stm=cur.stairMask||new Uint8Array(W*H);
     const wc=new Uint8Array(W*H);
@@ -5705,18 +6210,18 @@ function buildVMF(cur){
       RAMPC[i]=1;
       if(Math.abs(zEn-zWn)>=Math.abs(zNn-zSn)){
         const ta=qz((zWn+zi)/2), tb=qz((zi+zEn)/2);
-        solids.push(wedgeX(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, FLOORMAT));
+        solids.push(wedgeX(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, floorAt(i)));
         SURF[i]=(ta+tb)/2;
       } else {
         const ta=qz((zSn+zi)/2), tb=qz((zi+zNn)/2);
-        solids.push(wedgeY(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, FLOORMAT));
+        solids.push(wedgeY(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, floorAt(i)));
         SURF[i]=(ta+tb)/2; } }
-    const levels={}; for(let i=0;i<W*H;i++) if(g[i]&&!pal[i]&&!wc[i]){ const lv=qz(zf[i]); (levels[lv]=levels[lv]||new Uint8Array(W*H))[i]=1; }
+    const levels={}; for(let i=0;i<W*H;i++) if(g[i]&&!pal[i]&&!wc[i]){ const lv=qz(zf[i])+'|'+floorKey(i); (levels[lv]=levels[lv]||new Uint8Array(W*H))[i]=1; }
     for(const lv in levels){ const top=parseInt(lv); for(const [x,y,w,h] of greedy(levels[lv]))
-      solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),top, FLOORMAT)); } }
+      solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),top, floorAt(y*W+x))); } }
   // плато паласов: плоские коробки от базы до topZ, обрыв остаётся резким (дроп-край)
   if(cur.palaces) for(const p of cur.palaces){
-    solids.push(box(wx(p.x0),wy(p.y1+1),baseZ, wx(p.x1+1),wy(p.y0),qz(p.topZ), FLOORMAT));
+    solids.push(box(wx(p.x0),wy(p.y1+1),baseZ, wx(p.x1+1),wy(p.y0),qz(p.topZ), floorAt(((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1))));
     const tz=qz(p.topZ);
     for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
       for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++) SURF[y*W+x]=tz; }
@@ -5759,10 +6264,9 @@ function buildVMF(cur){
   const patch=new Uint8Array(W*H); let nPatch=0;
   for(let i=0;i<W*H;i++) if(g[i]&&!covered[i]){ patch[i]=1; nPatch++; }
   if(nPatch){ const lv={};
-    for(let i=0;i<W*H;i++) if(patch[i]){ const k=qz(zf[i])+'|'+zAt(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
-    for(const k in lv){ const pr=k.split('|'), zi=+pr[1]; ECOL=ZE[zi];
-      for(const [x,y,w,h] of greedy(lv[k]))
-        solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),parseInt(pr[0]), ZF[zi])); } ECOL="0 180 220"; }
+    for(let i=0;i<W*H;i++) if(patch[i]){ const k=qz(zf[i])+'|'+floorKey(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
+    for(const k in lv){ const pr=k.split('|'), zi=+pr[1]; for(const [x,y,w,h] of greedy(lv[k]))
+        solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),parseInt(pr[0]), floorMat(zi,y*W+x))); } ECOL="0 180 220"; }
   cur.__holesPatched=nPatch;
   cur.__ftopC=null;   // выставляется ниже, когда карта высот пола готова (для диагностики)
   // стены: не-пол -> пол..потолок (включая периметр острова — он emergent из g). VIS-чисто до крышки.
@@ -5908,7 +6412,7 @@ function buildVMF(cur){
       for(const k in wgrp){ const pr=k.split('|'), zi=+pr[0], top=+pr[1];
         for(const [x,y,w,h] of greedy(wgrp[k])){ let lf=-1e9;
           for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++){ const v=wlf[yy*W+xx]; if(v>lf) lf=v; }
-          rects.push({x:x,y:y,w:w,h:h,top:top,lf:lf,zi:zi,terr:false,cnp:false}); } }
+          rects.push({x:x,y:y,w:w,h:h,top:top,lf:lf,zi:zi,terr:false}); } }
       /* террасы выбираем ДО эмита: под террасой стена ниже на 64u, иначе настил утонет */
       let nT=0; const used=[];
       if(V70.terrace) for(const r of rects){
@@ -5918,7 +6422,7 @@ function buildVMF(cur){
            192x192u — нормальная терраса. На 16u это 32x32u, и террасой становится
            любой огрызок стены: отсюда странные площадки, на которые нельзя залезть.
            Порог переведён в юниты: 192x192 или 288 в длину. */
-        if(!((r.w>=cells(192)&&r.h>=cells(192))||r.w>=cells(288)||r.h>=cells(288))) continue;
+        if(Math.min(r.w,r.h)*S<192 || Math.max(r.w,r.h)*S<256) continue;
         if(r.top-64 < r.lf+384) continue;                             // под террасой стена ниже гарантии -> нельзя
         let touch=false;
         for(let y=r.y;y<r.y+r.h&&!touch;y++)for(let x=r.x;x<r.x+r.w&&!touch;x++)
@@ -5927,48 +6431,43 @@ function buildVMF(cur){
         if(hs7(r.x,r.y,21)%100>=45) continue;
         const apart=cells(480);   // v119: «не кучей» было 5 клеток — 480u на крупной, 80u на мелкой
         if(used.some(p=>Math.abs(p[0]-r.x)<apart&&Math.abs(p[1]-r.y)<apart)) continue;
-        r.terr=true; r.cnp=(hs7(r.x,r.y,33)%3===0 && r.w>=cells(192) && r.h>=cells(192));   // навес только над крупной террасой
+        r.terr=true;   // навес только над крупной террасой
         used.push([r.x,r.y]); nT++; }
       cur.__terr=nT;
       { let mc=1e9,mt=1e9;                                    // гарантия в числах, а не на слово
         for(const r of rects){ const c=(r.terr?r.top-64:r.top)-r.lf; if(c<mc)mc=c;
           if(r.terr&&r.top-64-r.lf<mt) mt=r.top-64-r.lf; }
         cur.__minClear=mc; cur.__minTerr=(mt>1e8?null:mt); }
-      for(const r of rects){ const mat=(r.zi===255)?BULK:ZW[r.zi]; ECOL=(r.zi===255)?"70 80 92":ZE[r.zi];
-        solids.push(box(wx(r.x),wy(r.y+r.h),baseZ, wx(r.x+r.w),wy(r.y), r.terr?r.top-64:r.top, mat)); }
-      ECOL="0 180 220";
-      if(V70.cornice){
-        /* Раньше карниз рос на 12u во все стороны. У двух соседних стен одной высоты карнизы
-           налезали друг на друга на 24u — два браша в одном объёме, отсюда ребристость.
-           Теперь вылет только с той стороны, где за стеной пол. */
-        const sf=(r,d)=>{ const n=(d<2)?r.h:r.w;
-          for(let k=0;k<n;k++){ const x=(d===0)?r.x-1:(d===1)?r.x+r.w:r.x+k;
-            const y=(d<2)?r.y+k:((d===2)?r.y-1:r.y+r.h);
-            if(x>=0&&y>=0&&x<W&&y<H&&g[y*W+x]) return 12; } return 0; };
-        for(const r of rects){ if(r.terr) continue;
-          const ac=(V79.accent&&V79.pal)?{p:matOf(r.zi===255?3:r.zi,'k'),s:UVS}:{p:DARKTRIM,s:UVS};
-          solids.push(box(wx(r.x)-sf(r,0), wy(r.y+r.h)-sf(r,3), r.top,
-                          wx(r.x+r.w)+sf(r,1), wy(r.y)+sf(r,2), r.top+24, {t:ac,w:ac,b:ac})); } }
-      { const dk={p:M_.fWood,s:UVS}, DK={t:dk,w:dk,b:dk};
-        const rl={p:M_.wMetal,s:UVS}, RL={t:rl,w:rl,b:rl};
-        const cn={p:DARKTRIM,s:UVS}, CN={t:cn,w:cn,b:cn};
-        for(const r of rects){ if(!r.terr) continue;
-          const X0=wx(r.x),X1=wx(r.x+r.w),Y0=wy(r.y+r.h),Y1=wy(r.y), d=r.top-64, T=8, RH=48;
-          solids.push(box(X0,Y0,d, X1,Y1,d+16, DK));                                   // настил
-          solids.push(box(X0,Y0,d+16, X1,Y0+T,d+16+RH, RL));                           // перила x4
-          solids.push(box(X0,Y1-T,d+16, X1,Y1,d+16+RH, RL));
-          solids.push(box(X0,Y0,d+16, X0+T,Y1,d+16+RH, RL));
-          solids.push(box(X1-T,Y0,d+16, X1,Y1,d+16+RH, RL));
-          const ph=r.cnp?152:72;
-          for(const p of [[X0,Y0],[X1-20,Y0],[X0,Y1-20],[X1-20,Y1-20]])
-            solids.push(box(p[0],p[1],d+16, p[0]+20,p[1]+20,d+16+ph, RL));              // столбики
-          if(r.cnp) solids.push(box(X0-12,Y0-12,d+168, X1+12,Y1+12,d+192, CN)); }       // навес
+      const fronts=V64.decor ? chooseFrontages(rects,W,H,S,g,SURF,OCC) : new Map();
+      for(const r of rects){
+        const finish=finishes && finishes.region(r.zi);
+        const shutter=finish ? surface(finish.cover) : {p:M_.fWood,s:UVS};
+        const trim=finish ? surface(finish.trim) : {p:DARKTRIM,s:UVS};
+        const mat=facade(r.x,r.y,r.w,r.h,r.zi), top=r.terr?r.top-64:r.top;
+        ECOL=r.zi===255?"70 80 92":ZE[r.zi];
+        const f=fronts.get(r);
+        if(f) decor[emitFrontage(f,S,wx,wy,baseZ,top,mat,shutter,trim,emit)]++;
+        else emit(wx(r.x),wy(r.y+r.h),baseZ,wx(r.x+r.w),wy(r.y),top,mat);
+        if(!r.terr) continue;
+        // Мансарда на широком неподвижном основании. Оба ската лежат на кладке.
+        const x0=wx(r.x),x1=wx(r.x+r.w),y0=wy(r.y+r.h),y1=wy(r.y);
+        const eave=top+32, ridge=eave+Math.min(96,Math.round(Math.min(x1-x0,y1-y0)/4));
+        const roof=V70.cornice?trim:mat;
+        if(r.w>=r.h) {
+          const mid=(y0+y1)/2;
+          solids.push(wedgeY(x0,y0,top,x1,mid,eave,ridge,roof),wedgeY(x0,mid,top,x1,y1,ridge,eave,roof));
+        } else {
+          const mid=(x0+x1)/2;
+          solids.push(wedgeX(x0,y0,top,mid,y1,eave,ridge,roof),wedgeX(mid,y0,top,x1,y1,ridge,eave,roof));
+        }
+        decor.roofs++;
       }
+      ECOL="0 180 220";
     } else {
       const wgrp={};
       for(let i=0;i<W*H;i++) if(wm[i]){ const k=String(wzSm[i]); (wgrp[k]=wgrp[k]||new Uint8Array(W*H))[i]=1; }
-      for(const k in wgrp){ const zi=+k; const mat=(zi===255)?BULK:ZW[zi]; ECOL=(zi===255)?"70 80 92":ZE[zi];
-        for(const [x,y,w,h] of greedy(wgrp[k])) solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),CEIL, mat)); }
+      for(const k in wgrp){ const zi=+k; ECOL=(zi===255)?"70 80 92":ZE[zi];
+        for(const [x,y,w,h] of greedy(wgrp[k])) solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),CEIL, facade(x,y,w,h,zi))); }
       ECOL="0 180 220";
     }
   } else {
@@ -6022,13 +6521,13 @@ function buildVMF(cur){
         if(V66.facade){
           const WH=[288,320,352,384,416][hsh(x,y,9)%5];
           const ftw=qz(zf[i]||0), wtop=ftw+WH;
-          solids.push(box(X0,Y0,baseZ, X1,Y1, wtop, WALLMAT));
+          solids.push(box(X0,Y0,baseZ, X1,Y1, wtop, facade(x,y,1,1,zAt(i))));
           const ND2={p:M_.NODRAW,s:UVS};
           solids.push(box(X0,Y0,wtop, X1,Y1, CEIL, {t:ND2,w:ND2,b:ND2}));
-        } else solids.push(box(X0,Y0,baseZ, X1,Y1,CEIL, WALLMAT)); }
+        } else solids.push(box(X0,Y0,baseZ, X1,Y1,CEIL, facade(x,y,1,1,zAt(i)))); }
       // фартук пола в отвоёванной полосе, на высоте соседа. БЕЗ него полоса стала бы новой дырой.
       const ap=(ax0,ay0,ax1,ay1,nx,ny)=>{ if(ax1-ax0<8||ay1-ay0<8) return;
-        solids.push(box(ax0,ay0,baseZ, ax1,ay1, qz(zf[ny*W+nx]), FLOORMAT)); nApron++; };
+        solids.push(box(ax0,ay0,baseZ, ax1,ay1, qz(zf[ny*W+nx]), floorAt(ny*W+nx))); nApron++; };
       if(iw)  ap(wx(x),       wy(y+1),    wx(x)+iw,   wy(y),      x-1, y);
       if(ie)  ap(wx(x+1)-ie,  wy(y+1),    wx(x+1),    wy(y),      x+1, y);
       if(is)  ap(wx(x)+iw,    wy(y+1),    wx(x+1)-ie, wy(y+1)+is, x,   y+1);
@@ -6048,7 +6547,7 @@ function buildVMF(cur){
   if(V83.site){ let nsb=0;
     for(const k of ['A','B']){ const p=cur.m&&cur.m.pts?cur.m.pts[k]:null; if(!p) continue;
       const zi=zAt(p[1]*W+p[0]);
-      const ac={p:matOf(zi,'k'),s:UVS}, AC={t:ac,w:ac,b:ac};
+      const ac=finishes ? surface(finishes.at(p[1]*W+p[0]).accent) : {p:matOf(zi,'k'),s:UVS}, AC={t:ac,w:ac,b:ac};
       const hs9=(q,w)=>{ let h=((q*73856093)^(w*19349663)^(cur.seed>>>0))>>>0;
         return (Math.imul(h^(h>>>13),1274126177)>>>0)^(h>>>16); };
       const R=2+(hs9(p[0],p[1])%2), ft=qz(zf[p[1]*W+p[0]]);
@@ -6090,15 +6589,15 @@ function buildVMF(cur){
            «сюда ни спавн, ни тело», и печатается фаска именно наклонной. */
         if(S2.d==='X'){ for(let q=a;q<=b;q++){ const j=q*W+S2.f; if(j>=0&&j<W*H) RAMPC[j]=1; } }
         else          { for(let q=a;q<=b;q++){ const j=S2.f*W+q; if(j>=0&&j<W*H) RAMPC[j]=1; } }
-        if(S2.d==='X'){ const zi=zAt(((a+b)>>1)*W+S2.f); ECOL=ZE[zi];
+        if(S2.d==='X'){ const i=((a+b)>>1)*W+S2.f, zi=zAt(i); ECOL=ZE[zi];
           /* v83: было от baseZ — получалась глыба в полный рост, и её бока торчали сквозь
              соседний пол. Теперь клин лежит НА полу, утопленный на 8u: пересечение спрятано
              внутри половой коробки, наружу выходит только сам скат. */
           solids.push(wedgeX(wx(S2.f),wy(b+1),S2.lo-8, wx(S2.f+1),wy(a),
-                             S2.up?S2.lo:S2.hi, S2.up?S2.hi:S2.lo, ZF[zi])); }
-        else { const zi=zAt(S2.f*W+((a+b)>>1)); ECOL=ZE[zi];
+                             S2.up?S2.lo:S2.hi, S2.up?S2.hi:S2.lo, floorAt(i))); }
+        else { const i=S2.f*W+((a+b)>>1), zi=zAt(i); ECOL=ZE[zi];
           solids.push(wedgeY(wx(a),wy(S2.f+1),S2.lo-8, wx(b+1),wy(S2.f),
-                             S2.up?S2.hi:S2.lo, S2.up?S2.lo:S2.hi, ZF[zi])); } };
+                             S2.up?S2.hi:S2.lo, S2.up?S2.lo:S2.hi, floorAt(i))); } };
       /* v86: одиночный стык в одну клетку давал тонкий клин-щепку. Такие пропускаем,
          клин ставим только на сплошную сторону от minRun клеток и длиннее. */
       /* v124. Порог был V79.minRun=1 — «одна КЛЕТКА». На 96u это 96 юнитов, то есть
@@ -6136,10 +6635,10 @@ function buildVMF(cur){
         const X0=wx(x),X1=wx(x+1),Y0=wy(y+1),Y1=wy(y);
         for(let k=1;k<n;k++){ const dep=Math.round(96*(n-k)/n), zz=z0+Math.round(dz*k/n);
           if(dep<24) continue;
-          if(d[0]>0)      solids.push(box(X1-dep,Y0,baseZ, X1,Y1,zz, ZF[zi]));
-          else if(d[0]<0) solids.push(box(X0,Y0,baseZ, X0+dep,Y1,zz, ZF[zi]));
-          else if(d[1]>0) solids.push(box(X0,Y0,baseZ, X1,Y0+dep,zz, ZF[zi]));
-          else            solids.push(box(X0,Y1-dep,baseZ, X1,Y1,zz, ZF[zi]));
+          if(d[0]>0)      solids.push(box(X1-dep,Y0,baseZ, X1,Y1,zz, floorAt(i)));
+          else if(d[0]<0) solids.push(box(X0,Y0,baseZ, X0+dep,Y1,zz, floorAt(i)));
+          else if(d[1]>0) solids.push(box(X0,Y0,baseZ, X1,Y0+dep,zz, floorAt(i)));
+          else            solids.push(box(X0,Y1-dep,baseZ, X1,Y1,zz, floorAt(i)));
           nst++; } } }
     ECOL="0 180 220"; cur.__corner=nst; }
   if(V81.ladder){ const LAD="TOOLS/TOOLSINVISIBLELADDER"; const cand=[];
@@ -6386,6 +6885,7 @@ function buildVMF(cur){
       if(Math.min(a.x+(a.w||1),b.x+(b.w||1))>Math.max(a.x,b.x) &&
          Math.min(a.y+(a.h||1),b.y+(b.h||1))>Math.max(a.y,b.y)) н++; }
     cur.__нахлёст=н; }
+  const cargo=storageGroups(cur.cover||[],cur.lmarks||[],S);
   const ТЕЛА=[]; let ВЛОЖ=0;          // уже напечатанные тела укрытий, для проверки вложенности
   if(cur.cover && !без('тела')) for(const c of cur.cover){ const i=c.y*W+c.x;
     /* v128. Было qz(zf) по УГЛОВОЙ клетке тела. На клине это не та высота, а на
@@ -6410,7 +6910,14 @@ function buildVMF(cur){
     for(let k=0;k<cw0;k++){ if(blk(c.x+k,c.y-1)) eN=EMB; if(blk(c.x+k,c.y+ch0)) eS=EMB; }
     const X0=wx(c.x)-eW, Y0=wy(c.y+ch0)-eS, X1=wx(c.x+cw0)+eE, Y1=wy(c.y)+eN;
     const zi=zAt(i); ECOL=ZE[zi];
-    const cmat=(V70.sky&&c.hgt==='full')?(ZW[zi]||BULK):ZC[zi];
+    // Борта обозначают тару в группе хранения. Одиночное поперечное
+    // укрытие в открытом дворе читается как каменное ограждение.
+    const barrier=V64.decor && (c.courtCover || (!cargo.has(c) && c.kind==='crate'));
+    if(barrier) decor.barriers++;
+    const wallCover=barrier || (V70.sky&&c.hgt==='full');
+    const finish=finishes && finishes.at(i);
+    const cmat=finish ? solidMat(wallCover ? finish.wall : finish.cover) :
+      wallCover ? (ZW[zi]||BULK) : ZC[zi];
     /* v71: rboxZ крутил коробку вокруг центра, а границы брались по клетке -> повёрнутое тело
        вылезало наружу (при 45 град у 3-клеточного забора до 88u) и лезло в проход, которого
        проверка не видела. Ужимаем до вписанного размера: тело остаётся внутри своей клетки. */
@@ -6477,7 +6984,7 @@ function buildVMF(cur){
 
        Контрфакт: БЕЗ=борта. */
     let рама=null;
-    if(V140.борта && !без('борта') && !c.rot && c.kind!=='wall' && c.hgt!=='full'){
+    if(!barrier && V140.борта && !без('борта') && !c.rot && c.kind!=='wall' && c.hgt!=='full'){
       const a=Math.max(2, Math.min(V140.аМакс,
                                    Math.round(Math.min(X1-X0, Y1-Y0, top-bot)/24)));
       const Т=3*a, У=4*a, ВР=a, ВУ=2*a, И=2*a, НИЗ=2*a;
@@ -6494,12 +7001,12 @@ function buildVMF(cur){
          детектором по .vmf: первый такой детектор соврал на лабораторной карте,
          где ядро есть у каждого ящика (21 «пропажа» из 28). */
       ЯДРА.push({ядро:REG.length-1, рама:[]}); }
-    else solids.push(box(X0,Y0,bot,X1,Y1,top,cmat,'a'));
+    else solids.push(box(X0,Y0,bot,X1,Y1,top,cmat,barrier?0:'a'));
     if(рама){
       const {Т,У,ВР,ВУ,И,НИЗ,яX0,яY0,яX1,яY1,яTop}=рама;
       /* Рама — ТРИМ своей зоны: он тёмный и контрастирует с акцентом укрытия.
          Его слова: «края конечно делай другой текстуры». */
-      const тр=(ZF[zi]&&ZF[zi].w)||{p:DARKTRIM,s:UVS};
+      const тр=finishes ? surface(finishes.at(i).trim) : (ZF[zi]&&ZF[zi].w)||{p:DARKTRIM,s:UVS};
       const рм={t:тр,w:тр,b:тр};
       /* Вылет мерится ОТ СВОЕЙ ГРАНИ, поэтому на дальней стороне начало другое.
          Сверка с его ящиком: первая попытка дала 14 кусков из 21, и все семь
@@ -6555,7 +7062,9 @@ function buildVMF(cur){
     for(const L of cur.lmarks){
       const ci=Math.min(W*H-1,Math.max(0,(L.cy|0)*W+(L.cx|0)));
       const zi=zAt(ci); ECOL=ZE[zi];
-      const body=ZC[zi], trim=ACCM;                      // корпус — акцент зоны, обвязка тёмная
+      const finish=finishes && finishes.at(ci);
+      const body=finish ? solidMat(landmarkFinish(L.k,finish)) : ZC[zi];
+      const trim=finish ? solidMat(finish.accent) : ACCM;
       /* v128. Было: САМАЯ ВЫСОКАЯ точка следа по zfield — «чтобы угол не зависал
          над обрывом». На деле это ровно обратное: предмет вставал на верхнюю
          ступень и висел над нижней, а на пандусе zfield вообще не та высота.
@@ -6762,76 +7271,15 @@ function buildVMF(cur){
       if(!any) continue;
       for(const [x,y,w,h] of greedy(tm)){ solids.push(box(wx(x),wy(y+h),rz, wx(x+w),wy(y), V70.roofslab?rz+96:CEIL, FLOORMAT));
         if(V70.roofslab&&!V72.clipLid) solids.push(box(wx(x),wy(y+h),rz+96, wx(x+w),wy(y), Math.min(CEIL,rz+96+320), PCLIP)); } } }
-  /* ====== ЛЕНДМАРКИ v58 ======
-     Игрок ориентируется не по карте, а по «я это уже видел». Два дешёвых маркера:
-     1) ПЛИТА НА РАЗВИЛКЕ — ВРОВЕНЬ с полом, отдельный материал-ключ зоны. Ходьбу не трогает,
-        лишнего уровня высоты не создаёт.
-        Ставится там, где сходятся >=3 направления и >=2 зоны: то есть ровно в точке,
-        где игрок обязан принять решение и потом вспомнить, что решал именно здесь.
-     2) КОСЯКИ ДВЕРЕЙ — вертикальные пилястры по бокам проёма, 24u прода, до 192u.
-        Проём перестаёт быть дырой в стене и становится ЧИТАЕМЫМ входом. */
   const ents2=[];
-  if(LMARK){
-    // плита развилки уже уложена вровень выше по коду (lmCell). Тут — только косяки дверей.
-    for(const d of plan.doors){ const di=d.y*W+d.x, zi=zAt(di), dft=qz(zf[di]||0);
-      /* v58.1: косяк берёт материал УКРЫТИЯ, а не ключа. Ключ (роль k) лежит в списке
-         материалов пола — косяки попадали в замер как куски пола и рождали лишний
-         уровень высоты на отметке притолоки (26 кусков на z=192 в контрольном прогоне). */
-      const km={p:matOf(zi,'c'),s:UVS}, KM={t:km,w:km,b:km}, JH=192, JT=24; ECOL=ZE[zi];
-      if(V63.arch){
-        const AT=32, DHa=(d.w===1?128:d.w===2?152:168);
-        if(без('косяки')) continue;                 // контрфакт, см. tools/oba.py
-        /* ============ v136.2. КОСЯК МЕРЯЕТ НАСТОЯЩИЙ ПРОЁМ ============
-           Косяк брал ширину из ПЛАНА (d.w клеток) и отступал внутрь по 32u с
-           каждого конца. Но слой деталей к этому времени уже сузил проём до 112u,
-           и сузил СО СЛУЧАЙНЫМ СМЕЩЕНИЕМ внутри исходного пролёта. Концы плана
-           после этого — где угодно, в том числе посреди уцелевшего прохода, и
-           косяк вставал поперёк него.
-           Контрфакт (сид 1650179089, БЕЗ=косяки): крюк по .vmf 5.74 -> 1.90,
-           пар хуже x2 пять -> ноль, растр и печать сошлись (1.85 против 1.90).
-           Тот же класс, что пилястра: декорация не спрашивала растр.
-           Теперь пролёт ищется ПО ПОЛУ: непрерывный ряд клеток с g вокруг
-           середины двери. Косяк ставится, только если после него остаётся не
-           меньше семи клеток (112u) — ровно то, во что метится слой деталей. */
-        const ПРОСВЕТ=112;
-        if(d.axis==='Y'){ const yy=d.y;
-          let a=d.x, b=d.x;
-          if(!g[yy*W+d.x]){ let f=-1;
-            for(let k=0;k<d.w;k++) if(g[yy*W+d.x+k]){ f=d.x+k; break; }
-            if(f<0) continue; a=b=f; }
-          while(a>0 && g[yy*W+a-1]) a--;
-          while(b<W-1 && g[yy*W+b+1]) b++;
-          const lo=wx(a), hi=wx(b+1);
-          const it=Math.max(0,Math.min(AT,((hi-lo)-ПРОСВЕТ)/2)), Yc=wy(d.y+1)+hc;
-          if(it>0){ solids.push(box(lo,Yc-AT/2,dft, lo+it,Yc+AT/2, dft+DHa, KM));
-                    solids.push(box(hi-it,Yc-AT/2,dft, hi,Yc+AT/2, dft+DHa, KM)); } }
-        else { const xx=d.x;
-          let a=d.y, b=d.y;
-          if(!g[d.y*W+xx]){ let f=-1;
-            for(let k=0;k<d.w;k++) if(g[(d.y+k)*W+xx]){ f=d.y+k; break; }
-            if(f<0) continue; a=b=f; }
-          while(a>0 && g[(a-1)*W+xx]) a--;
-          while(b<H-1 && g[(b+1)*W+xx]) b++;
-          const lo=wy(b+1), hi=wy(a);
-          const it=Math.max(0,Math.min(AT,((hi-lo)-ПРОСВЕТ)/2)), Xc=wx(d.x)+hc;
-          if(it>0){ solids.push(box(Xc-AT/2,lo,dft, Xc+AT/2,lo+it, dft+DHa, KM));
-                    solids.push(box(Xc-AT/2,hi-it,dft, Xc+AT/2,hi, dft+DHa, KM)); } }
-        continue; }
-      if(d.axis==='Y'){ const X0=wx(d.x), X1=wx(d.x+d.w), Yc=wy(d.y+1)+hc;
-        solids.push(box(X0-JT,Yc-12,dft, X0,Yc+12,dft+JH, KM));
-        solids.push(box(X1,Yc-12,dft, X1+JT,Yc+12,dft+JH, KM)); }
-      else { const Y0=wy(d.y+d.w), Y1=wy(d.y), Xc=wx(d.x)+hc;
-        solids.push(box(Xc-12,Y0-JT,dft, Xc+12,Y0,dft+JH, KM));
-        solids.push(box(Xc-12,Y1,dft, Xc+12,Y1+JT,dft+JH, KM)); } }
-    ECOL="0 180 220"; }
-  /* ====== v64 ДЕКОР ======
-     1) ПИЛЯСТРЫ. На длинных глухих стенах через 3 клетки — выступ 12u от пола до 176u.
-        12u меньше радиуса игрока (16u), движение не меняет, но стена перестаёт быть
-        бесконечной плоскостью и даёт точку отсчёта при беге.
-     2) ВТОРОЙ ЯРУС. На части высоких укрытий — меньший блок сверху со сдвигом.
-        Силуэт перестаёт быть кубом, укрытие читается как объект. */
-  /* v65 БРА: на каждой шестой пилястре — светильник на высоте 152u.
-     Тёплый, слабый (2600 лм), тени включены — даёт локальный акцент и ориентир. */
+  if(DOORS) for(const d of plan.doors){
+    const i=d.y*W+d.x, zi=zAt(i);
+    const finish=finishes && finishes.at(i);
+    const jamb=finish ? solidMat(finish.wall) : ZW[zi]||WALLMAT;
+    const lintel=finish ? surface(finish.trim) : {p:DARKTRIM,s:UVS};
+    if(emitPassage(d,W,H,S,g,wm,SURF,rzCell,wx,wy,emit,jamb,lintel,
+                   LMARK && V63.arch && !без('косяки'))) decor.arches++;
+  }
   if(V65.sconce){
     const sm={p:M_.wMetal,s:UVS}, SM={t:sm,w:sm,b:sm}; let ns=0;
     for(let y=2;y<H-2&&ns<26;y++)for(let x=2;x<W-2&&ns<26;x++){
@@ -6882,107 +7330,15 @@ function buildVMF(cur){
         const half=BSEC>>1;
         if(x1-x0 >= y1-y0){                                 // тоннель по X -> балка вдоль Y
           const cx=wx(lx)+(S>>1);
-          solids.push(box(cx-half, wy(y1+1), rz-26, cx+half, wy(y0), rz-6, BM2));
+          solids.push(box(cx-half, wy(y1+1), rz-20, cx+half, wy(y0), rz, BM2));
         } else {                                            // тоннель по Y -> балка вдоль X
           const cy=wy(ly)-(S>>1);
-          solids.push(box(wx(x0), cy-half, rz-26, wx(x1+1), cy+half, rz-6, BM2)); }
+          solids.push(box(wx(x0), cy-half, rz-20, wx(x1+1), cy+half, rz, BM2)); }
         nb++; }
       for(const c of cells) inTun[c]=0; }
     cur.__beams=nb;
   }
-  /* v136. Контрфакт по одному эмиттеру: window.__БЕЗ='пилястры' выключает его,
-     не трогая остальное. Правило «причина не называется без контрфакта» требует
-     убрать подозреваемого и померить заново, а без такого крючка это правка
-     файла руками — то есть замер, который не повторишь. */
-  if(V64.decor && !без('пилястры')){
-    /* v122. ПИЛЯСТРЫ. Задумано: выступ 12u примерно раз в 288u стены, чтобы длинная
-       глухая плоскость перестала быть бесконечной и давала точку отсчёта при беге.
-       Написано было `%3` — «через три КЛЕТКИ». На клетке 96u это и есть 288u,
-       а на 16u — раз в 48 юнитов: вшестеро гуще, и вместо редкого выступа выходит
-       частокол вторичных стенок вдоль каждой основной. Ровно те «торчащие тонкие
-       стены»: браш 48 x 12 x 176 в статус-баре Хаммера — это она.
-       Плюс длина 80u (Y+8..Y+88) была подобрана под клетку 96u; на 16u пилястра
-       перекрывает пять клеток и налезает на соседнюю, а вычитание оставляет от
-       них осколки по 8-12u. Шаг переведён в ЮНИТЫ, длина — в долю клетки. */
-    const dm={p:M_.wRough,s:UVS}, DM={t:dm,w:dm,b:dm}, PT=12, PH=176;
-    const PSTEP=Math.max(1,Math.round(288/S));     // одна пилястра на 288 юнитов стены
-    /* v124. Вчера я перевёл длину пилястры «в долю клетки»: было Y+8..Y+88, стало
-       round(S*8/96)..round(S*88/96), то есть 14 ЮНИТОВ вместо 80. Пилястра
-       превратилась в столбик 12x14 — на карте это и увидели: «боковых стен нет,
-       остались столбы у стены». Рассуждение было неверным: 80u это архитектурный
-       размер, он не обязан масштабироваться от клетки растра. Отступы в 8u нужны
-       были, чтобы пилястра не столкнулась с соседней в той же клетке, а после
-       исправления шага соседних просто нет. Возвращаем 80u, теперь по центру
-       клетки, а не от её края — иначе на мелкой клетке пилястра съезжает вбок. */
-    const PL=40;                                   // полудлина: пилястра 80u вдоль стены
-    /* ============ v136. ПИЛЯСТРА НЕ СТАВИТСЯ В УЗКОЕ МЕСТО ============
-       Выступ 12u декоративный, но в растре он накрывает ЦЕНТР соседней клетки, и
-       для любого замера проходимости эта клетка становится стеной высотой 176u.
-       Дальше работает модель игрока 32x32: пропадает не одна клетка, а полоса
-       блоков вдоль неё. В коридоре из трёх клеток (48u) после пилястры остаётся
-       одна — и прохода нет.
-       Замер (tools/oba.py, сид 3551506459, растр и печать одной меркой):
-         как было           3254 клетки проходимы в растре и непроходимы в печати,
-                            крупнейшее пятно 1421 клетка — плент A ЦЕЛИКОМ отрезан;
-         без пилястр        1801 клетка, пятно с плентом исчезло совсем.
-       То есть один декоративный выступ отрезал сайт. Это и есть та самая
-       «забаррикадированная дорога», на которую человек показывал пальцем.
-       Условие: перед пилястрой должно остаться не меньше ЗАПАС клеток пола
-       подряд, считая от стены. Четыре клетки — это 64u, минус выступ 12u
-       остаётся 52u при ширине игрока 32u. Где уже — стена остаётся гладкой. */
-    const ЗАПАС=4;
-    const простор=(x,y,dx,dy)=>{ let k=0;
-      for(;k<ЗАПАС;k++){ const nx=x+dx*(k+1), ny=y+dy*(k+1);
-        if(nx<0||ny<0||nx>=W||ny>=H||!g[ny*W+nx]) break; }
-      return k>=ЗАПАС; };
-    /* Вторая половина той же беды: пилястра ДЛИНОЙ 80u стоит по центру клетки и
-       тянется на ±40u ВДОЛЬ стены, не спрашивая, есть ли там стена. У короткого
-       простенка — например у косяка проёма — она вылезает концом прямо в проём и
-       кладёт поперёк него плиту 12x80x176. Меряем настоящий пробег стены в обе
-       стороны и по нему укорачиваем. */
-    const пробег=(x,y,dx,dy)=>{ const ax=dx?0:1, ay=dx?1:0;   // ось вдоль стены
-      let м=99;
-      for(const s of [-1,1]){ let k=0;
-        while(k<3){ const nx=x+ax*s*(k+1), ny=y+ay*s*(k+1);
-          if(nx<0||ny<0||nx>=W||ny>=H||g[ny*W+nx]) break;      // кончилась стена
-          const fx=nx+dx, fy=ny+dy;                            // и перед ней пол
-          if(fx<0||fy<0||fx>=W||fy>=H||!g[fy*W+fx]) break;
-          k++; }
-        if(k<м) м=k; }
-      return Math.min(PL, м*S+(S>>1)); };
-    let np=0, тесно=0;
-    for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){
-      if(g[y*W+x]) continue;                       // сама клетка — стена
-      if(((x*7+y*13)%PSTEP)!==0) continue;         // раз в 288u, детерминированно
-      const ft=qz(zf[y*W+x]||0);
-      let dx=0, dy=0;
-      if(g[(y)*W+x+1]) dx=1; else if(g[(y)*W+x-1]) dx=-1;
-      else if(g[(y+1)*W+x]) dy=1; else if(g[(y-1)*W+x]) dy=-1;
-      else continue;
-      if(!простор(x,y,dx,dy)){ тесно++; continue; }
-      const pl=пробег(x,y,dx,dy);
-      if(dx>0){ const X=wx(x+1), Yc=wy(y+1)+hc;
-        solids.push(box(X,Yc-pl,ft, X+PT,Yc+pl,ft+PH, DM)); np++; }
-      else if(dx<0){ const X=wx(x), Yc=wy(y+1)+hc;
-        solids.push(box(X-PT,Yc-pl,ft, X,Yc+pl,ft+PH, DM)); np++; }
-      /* wy() убывает с ростом y: сосед y+1 лежит НИЖЕ по мировому Y, значит выступать надо
-         в минус. Было наоборот — пилястра пряталась в браше стены и давала ребристость. */
-      else if(dy>0){ const Xc=wx(x)+hc, Y=wy(y+1);
-        solids.push(box(Xc-pl,Y-PT,ft, Xc+pl,Y,ft+PH, DM)); np++; }
-      else { const Xc=wx(x)+hc, Y=wy(y);
-        solids.push(box(Xc-pl,Y,ft, Xc+pl,Y+PT,ft+PH, DM)); np++; }
-      if(np>60) break; }
-    cur.__pil=np; cur.__pilТесно=тесно;
-  }
-  // (буфер бра объявлен выше)
-  // ДВЕРНЫЕ ПРОЁМЫ (по плану): каждый вход между зонами — перемычка от 128u (дверь) / 152u (арка x2) до потолка.
-  // щель полной высоты превращается в стену с дверным проёмом — вход читается как вход.
-  if(DOORS) for(const d of plan.doors){ const di=d.y*W+d.x, dft=qz(zf[di]||0), DH=d.w===1?128:d.w===2?152:168;
-    const DTOP=V70.sky?dft+384:CEIL;
-    /* притолока: было 36..60 от края клетки 96u. Теперь — полоса 24u по ЦЕНТРУ клетки,
-       где бы этот центр ни оказался при другом размере клетки. */
-    if(d.axis==='Y') solids.push(box(wx(d.x),wy(d.y+1)+hc-12,dft+DH, wx(d.x+d.w),wy(d.y+1)+hc+12,DTOP, WALLMAT));
-    else             solids.push(box(wx(d.x)+hc-12,wy(d.y+d.w),dft+DH, wx(d.x)+hc+12,wy(d.y),DTOP, WALLMAT)); }
+  cur.__pil=0;
   // энтити
   const ents=[];
   const ent=(cls,kv,brush)=>{ const id=nid(); let b=`entity\n{\n\t"id" "${id}"\n\t"classname" "${cls}"`;
@@ -7891,6 +8247,601 @@ const НОМЕР = (function(){
   document.getElementById('nomerVvod').addEventListener('keydown', e => { if(e.key === 'Enter') открыть(e.target.value); });
   return { код: () => (показать(), текущий), открыть };
 })();
+/* Маршруты только для открытой карты. В воркер передаются выпуклые тела
+   из той же сцены, что и в прогулку, без текстур, рендера и разметки ярусов. */
+function routeGeometry(scene, bounds, geometry) {
+  function brush({poly}) {
+    const faces = geometry.грани(poly);
+    const all = re => faces.every(f => re.test(f.мат));
+    return {
+      box: geometry.габарит(poly.verts),
+      planes: faces.map(f => [...f.n, f.d]),
+      ladder: all(/invisibleladder|toolsladder/i),
+      clip: all(/clip|invisibleladder|toolsladder/i),
+      tool: all(/tools\/|postprocess/i)
+    };
+  }
+  const solids = scene.polys.map(brush), starts = {T:[], CT:[]}, sites = {};
+  for (const e of scene.ents) {
+    if (e.cls === 'info_player_terrorist') starts.T.push(e.at);
+    if (e.cls === 'info_player_counterterrorist') starts.CT.push(e.at);
+    if (e.cls === 'func_bomb_target') {
+      const match = /bombsite_([ab])/i.exec(e.props?.targetname || '');
+      const site = match ? match[1].toUpperCase() : sites.A ? 'B' : 'A';
+      (sites[site] ||= []).push(...e.polys.map(brush));
+    }
+    // Кистевая дверь в исходном закрытом положении, как она напечатана в VMF.
+    if (/^(func_door(_rotating)?|func_brush|func_detail|func_ladder)$/.test(e.cls)) {
+      for (const p of e.polys) {
+        const b = brush(p);
+        if (e.cls === 'func_ladder') b.ladder = b.clip = true;
+        solids.push(b);
+      }
+    }
+  }
+  return {bounds, solids, starts, sites};
+}
+
+function physicalRoutes(input, progress = () => {}) {
+  const started = performance.now(), {bounds,solids,starts,sites} = input;
+  const step = 32, radius = 16, height = 72, eye = 64, speed = 250, eps = .02;
+  const nx = Math.ceil((bounds[2]-bounds[0])/step), ny = Math.ceil((bounds[3]-bounds[1])/step);
+  function budget(ok) {
+    if (!ok || performance.now()-started > 25000)
+      throw Error('Исчерпан бюджет анализа. Для этой карты результат не рассчитан.');
+  }
+  budget(nx > 0 && ny > 0 && nx*ny <= 120000 && solids.length <= 50000);
+  const cell = 128, padding = 64;
+  const bx = x => Math.floor((x-bounds[0]+padding)/cell);
+  const by = y => Math.floor((y-bounds[1]+padding)/cell);
+  const bw = bx(bounds[2]+padding)+1, bh = by(bounds[3]+padding)+1;
+  const buckets = Array.from({length:bw*bh}, () => []);
+  const bucket = (x,y) => buckets[by(y)*bw+bx(x)] || [];
+  const ladders = [];
+  let references = 0;
+  for (const b of solids) {
+    if (b.ladder) { ladders.push(b); continue; }
+    const a = b.box;
+    b.oblique = b.planes.filter(p => Math.max(Math.abs(p[0]),Math.abs(p[1]),Math.abs(p[2])) < 1-1e-10);
+    for (const p of b.oblique) p[4] = radius*(Math.abs(p[0])+Math.abs(p[1])) + Math.max(0,-height*p[2]);
+    for (let j=Math.max(0,by(a[1]-padding)); j<=Math.min(bh-1,by(a[4]+padding)); j++) {
+      for (let i=Math.max(0,bx(a[0]-padding)); i<=Math.min(bw-1,bx(a[3]+padding)); i++) {
+        if (++references > 2500000) budget(false);
+        buckets[j*bw+i].push(b);
+      }
+    }
+  }
+  // Вертикальная прямая в пространстве расширенных брашей. Верх каждого
+  // свободного интервала может служить опорой, включая нижние этажи под плитой.
+  function floors(x,y) {
+    const blocked = [], tops = [];
+    for (const b of bucket(x,y)) {
+      const a = b.box;
+      if (x<=a[0]-radius+eps || x>=a[3]+radius-eps || y<=a[1]-radius+eps || y>=a[4]+radius-eps) continue;
+      let lo=a[2]-height, hi=a[5], normal=1;
+      for (const p of b.oblique) {
+        const d=p[3]+p[4]-x*p[0]-y*p[1];
+        if (p[2]>.000001 && d/p[2]<hi) { hi=d/p[2]; normal=p[2]; }
+        else if (p[2]<-.000001) lo=Math.max(lo,d/p[2]);
+        else if (Math.abs(p[2])<=.000001 && d<=eps) {lo=Infinity; break;}
+      }
+      if (lo>=hi-eps) continue;
+      blocked.push([lo,hi]);
+      if (!b.tool && normal>=.70) tops.push(hi);
+    }
+    const result=[];
+    for (const z of tops) {
+      if (!blocked.some(a=>z>a[0]+eps && z<a[1]-eps) && !result.some(h=>Math.abs(h-z)<eps)) result.push(z);
+    }
+    return result;
+  }
+
+  // Отсечение отрезка плоскостями выпуклого браша. Для движения берём
+  // сумму браша с габаритом игрока; для взгляда — исходные плоскости.
+  function intersects(b,a,end,body) {
+    const box=b.box, r=body?radius:0, h=body?height:0;
+    let lo=0, hi=1;
+    for (let k=0;k<3;k++) {
+      const min=box[k]-(k<2?r:h)+eps, max=box[k+3]+(k<2?r:0)-eps;
+      const delta=end[k]-a[k];
+      if (Math.abs(delta)<1e-9) { if (a[k]<=min || a[k]>=max) return false; }
+      else {
+        const t=(min-a[k])/delta, u=(max-a[k])/delta;
+        lo=Math.max(lo,Math.min(t,u)); hi=Math.min(hi,Math.max(t,u));
+        if (lo>=hi) return false;
+      }
+    }
+    for (const p of b.oblique) {
+      const d=p[3]+(body?p[4]:0)-eps-(p[0]*a[0]+p[1]*a[1]+p[2]*a[2]);
+      const v=p[0]*(end[0]-a[0])+p[1]*(end[1]-a[1])+p[2]*(end[2]-a[2]);
+      if (Math.abs(v)<1e-9) { if (d<=0) return false; }
+      else if (v>0) hi=Math.min(hi,d/v); else lo=Math.max(lo,d/v);
+      if (lo>=hi) return false;
+    }
+    return true;
+  }
+  const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
+  const xy=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  function clear(a,b,body=true) {
+    // Половина сегмента + радиус игрока укладываются в padding индекса.
+    const count=Math.max(1,Math.ceil(Math.max(Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]))/80));
+    let p=a;
+    for (let i=1;i<=count;i++) {
+      const q=i===count?b:mix(a,b,i/count);
+      const near=bucket((p[0]+q[0])/2,(p[1]+q[1])/2);
+      for (const solid of near) if ((body || !solid.clip) && intersects(solid,p,q,body)) return false;
+      p=q;
+    }
+    return true;
+  }
+  const visible=(a,b)=>clear([a[0],a[1],a[2]+eye],[b[0],b[1],b[2]+eye],false);
+  const columns = Array.from({length:nx*ny},()=>[]), nodes=[], links=[];
+  const addNode=p=>{const id=nodes.length; nodes.push(p); links.push([]); return id;};
+  for (let j=0;j<ny;j++) {
+    budget(nodes.length < 110000);
+    for (let i=0;i<nx;i++) {
+      const x=bounds[0]+(i+.5)*step, y=bounds[1]+(j+.5)*step;
+      for (const z of floors(x,y)) columns[j*nx+i].push(addNode([x,y,z]));
+    }
+  }
+  function nearby(p,reach) {
+    const i=Math.floor((p[0]-bounds[0])/step), j=Math.floor((p[1]-bounds[1])/step), n=Math.ceil(reach/step);
+    const ids=[];
+    for (let y=Math.max(0,j-n); y<=Math.min(ny-1,j+n); y++)
+      for (let x=Math.max(0,i-n); x<=Math.min(nx-1,i+n); x++)
+        for (const id of columns[y*nx+x]) if (xy(nodes[id],p)<=reach) ids.push(id);
+    return ids;
+  }
+  let linkCount=0, trialCount=0;
+  function link(from,to,kind,time,via) {
+    if (++linkCount>900000) budget(false);
+    links[from].push({to,kind,time,via});
+  }
+  function arc(a,b) {
+    // Обычный прыжок из прогулки. Для выступа разрешён запоздалый
+    // горизонтальный старт, только если оставшейся скорости хватает до посадки.
+    const dz=b[2]-a[2], v=301.993, g=800, disc=v*v-2*g*dz;
+    if (dz>54.5 || disc<0) return null;
+    const time=(v+Math.sqrt(disc))/g, length=xy(a,b);
+    for (const delay of [0, Math.max(0,time-length/speed)]) {
+      if (length>speed*(time-delay)+eps) continue;
+      let prev=a; const via=[];
+      for (let n=1;n<=12;n++) {
+        const t=time*n/12, p=mix(a,b,Math.max(0,(t-delay)/(time-delay || 1)));
+        p[2]=a[2]+v*t-.5*g*t*t;
+        if (!clear(prev,p)) break;
+        if (n===12) return {time,via};
+        via.push([p,t/time]); prev=p;
+      }
+    }
+    return null;
+  }
+  function travel(from,to,longJump=false) {
+    if ((++trialCount & 4095)===0) budget(trialCount<=3000000);
+    const a=nodes[from], b=nodes[to], dz=b[2]-a[2], len=xy(a,b);
+    if (dz>Math.max(54.5,len) || dz < -192) return;
+    if (!longJump && Math.abs(dz)<=len+eps && clear(a,b)) {
+      const m=mix(a,b,.5);
+      if (floors(m[0],m[1]).some(z=>Math.abs(z-m[2])<=2)) {
+        const kind=Math.abs(dz)<1?'ходьба':dz>0?'подъём':'спуск';
+        link(from,to,kind,Math.max(.001,Math.hypot(len,dz)/speed+Math.max(0,dz)/600));
+        return;
+      }
+    }
+    if (!longJump && dz!==0 && dz<=18 && dz>=-192) {
+      const corner=dz>0?[a[0],a[1],b[2]]:[b[0],b[1],a[2]];
+      if (clear(a,corner) && clear(corner,b)) {
+        const vertical=Math.abs(dz)<=18?Math.abs(dz)/180:Math.sqrt(-2*dz/800);
+        const t=len/speed+vertical;
+        link(from,to,dz>0?'ступень':'спуск',t,[[corner,(dz>0?vertical:len/speed)/t]]);
+        return;
+      }
+    }
+    const jump=arc(a,b);
+    if (jump) link(from,to,'прыжок',jump.time,jump.via);
+  }
+  progress('Проверяем переходы между этажами…');
+  for (let j=0;j<ny;j++) {
+    budget(true);
+    for (let i=0;i<nx;i++) {
+      const here=columns[j*nx+i]; if (!here.length) continue;
+      for (const [dx,dy] of [[1,0],[0,1],[1,1],[-1,1]]) {
+        const x=i+dx, y=j+dy;
+        if (x<0 || x>=nx || y>=ny) continue;
+        const next=columns[y*nx+x];
+        for (const a of here) for (const b of next) { travel(a,b); travel(b,a); }
+        // Прыжок через разрыв шириной в одну клетку на той же отметке.
+        const x2=x+dx,y2=y+dy;
+        if (x2<0 || x2>=nx || y2>=ny) continue;
+        for (const a of here) {
+          if (next.some(b=>Math.abs(nodes[b][2]-nodes[a][2])<=54.5)) continue;
+          for (const b of columns[y2*nx+x2]) if (Math.abs(nodes[b][2]-nodes[a][2])<=54.5) {
+            travel(a,b,true); travel(b,a,true);
+          }
+        }
+      }
+    }
+  }
+  // Подъём только вдоль физической лестницы. С обоих концов тело должно
+  // пройти к площадке, шахта проверяется на всём протяжении.
+  for (const ladder of ladders) {
+    const b=ladder.box, axis=b[3]-b[0]<b[4]-b[1]?0:1;
+    for (const side of [-1,1]) {
+      const p=[(b[0]+b[3])/2,(b[1]+b[4])/2,b[2]];
+      p[axis]=(side<0?b[axis]:b[axis+3])+side*(radius+1);
+      const low=floors(p[0],p[1]).find(z=>Math.abs(z-b[2])<=18);
+      if (low===undefined) continue;
+      p[2]=low;
+      const neighbors=nearby(p,step*2), base=addNode(p);
+      for (const id of neighbors) if (Math.abs(nodes[id][2]-low)<=18 && xy(p,nodes[id])<=step*1.5) {
+        travel(id,base); travel(base,id);
+      }
+      for (const id of neighbors) {
+        const q=nodes[id];
+        if (Math.abs(q[2]-b[5])>18 || q[2]-low<=18) continue;
+        const top=[p[0],p[1],q[2]];
+        if (!clear(p,top) || !clear(top,q)) continue;
+        const climb=(q[2]-low)/100, walk=xy(top,q)/speed, time=climb+walk;
+        link(base,id,'лестница',time,[[top,climb/time]]);
+        link(id,base,'лестница',time,[[top,walk/time]]);
+      }
+    }
+  }
+  const sources={};
+  for (const team of ['T','CT']) {
+    sources[team]=[];
+    for (const pos of starts[team]) {
+      const z=floors(pos[0],pos[1]).filter(h=>h<=pos[2]+1 && h>=pos[2]-80).sort((a,b)=>b-a)[0];
+      if (z===undefined) continue;
+      const p=[pos[0],pos[1],z];
+      if (!clear(pos,p)) continue;
+      const id=addNode(p);
+      for (const to of nearby(p,step*1.5)) travel(id,to);
+      if (links[id].length) sources[team].push(id);
+    }
+  }
+  function inside(p,b) {
+    return b.planes.every(q=>q[0]*p[0]+q[1]*p[1]+q[2]*p[2]<=q[3]+eps);
+  }
+  const targets={};
+  for (const site of ['A','B']) {
+    targets[site]=new Set();
+    for (let i=0;i<nodes.length;i++) if ((sites[site]||[]).some(b=>inside(nodes[i],b))) targets[site].add(i);
+  }
+  // Дейкстра по направленным рёбрам. Штраф за близость только выбирает
+  // альтернативу. В показания возвращается сумма исходных физических времён.
+  function shortest(sources,goals,penalty) {
+    if (!sources.length || !goals.size) return null;
+    const dist=new Float64Array(nodes.length).fill(Infinity);
+    const prev=new Int32Array(nodes.length).fill(-1), edge=new Array(nodes.length), heap=[];
+    function push(id,cost) {
+      let i=heap.length;
+      while (i) {
+        const parent=(i-1)>>1;
+        if (heap[parent][1]<=cost) break;
+        heap[i]=heap[parent]; i=parent;
+      }
+      heap[i]=[id,cost];
+    }
+    function pop() {
+      const first=heap[0], last=heap.pop();
+      if (heap.length) {
+        let i=0;
+        while (2*i+1<heap.length) {
+          let child=2*i+1;
+          if (child+1<heap.length && heap[child+1][1]<heap[child][1]) child++;
+          if (heap[child][1]>=last[1]) break;
+          heap[i]=heap[child]; i=child;
+        }
+        heap[i]=last;
+      }
+      return first;
+    }
+    for (const id of sources) { dist[id]=0; push(id,0); }
+    while (heap.length) {
+      const [id,cost]=pop();
+      if (cost!==dist[id]) continue;
+      if (goals.has(id)) {
+        const ids=[id];
+        while (prev[ids[ids.length-1]]>=0) ids.push(prev[ids[ids.length-1]]);
+        ids.reverse();
+        const points=[{p:nodes[ids[0]],t:0}], movement={};
+        let time=0;
+        for (const next of ids.slice(1)) {
+          const e=edge[next];
+          for (const [p,f] of e.via||[]) points.push({p,t:time+f*e.time});
+          time+=e.time;
+          points.push({p:nodes[next],t:time});
+          movement[e.kind]=(movement[e.kind]||0)+e.time;
+        }
+        return {ids,points,time,movement};
+      }
+      for (const e of links[id]) {
+        const d=cost + e.time*(1+penalty[e.to]);
+        if (d>=dist[e.to]) continue;
+        dist[e.to]=d; prev[e.to]=id; edge[e.to]=e; push(e.to,d);
+      }
+    }
+    return null;
+  }
+  function search(team,site) {
+    const found=[], penalty=new Float32Array(nodes.length), corridors=[];
+    for (let attempt=0;attempt<6 && found.length<3;attempt++) {
+      budget(true);
+      const path=shortest(sources[team],targets[site],penalty);
+      if (!path || (found.length && path.time>1.65*found[0].time+1)) break;
+      const distinct=corridors.every(c=>{
+        let far=0,total=0;
+        for (let i=1;i<path.ids.length;i++) {
+          const id=path.ids[i], len=xy(nodes[id],nodes[path.ids[i-1]]);
+          total+=len; if (!c[id]) far+=len;
+        }
+        return far>=Math.max(3*step,.14*total);
+      });
+      const corridor=new Uint8Array(nodes.length), bump=new Float32Array(nodes.length);
+      for (const id of path.ids) {
+        const p=nodes[id];
+        for (const n of nearby(p,144)) {
+          const q=nodes[n], d=xy(p,q);
+          if (Math.abs(q[2]-p[2])>40) continue;
+          if (d<72) corridor[n]=1;
+          bump[n]=Math.max(bump[n],1.4*(1-d/144));
+        }
+      }
+      for (let i=0;i<penalty.length;i++) penalty[i]+=bump[i];
+      if (distinct) { found.push(path); corridors.push(corridor); }
+    }
+    return found.sort((a,b)=>a.time-b.time);
+  }
+  progress('Сравниваем обходы к A и B…');
+  const routes={T:[],CT:[]}, status={};
+  for (const team of ['T','CT']) for (const site of ['A','B']) {
+    const paths=search(team,site);
+    status[team+site]=!sources[team].length?'Нет доступного спавна':
+      !targets[site].size?'Нет доступной опоры в зоне':paths.length?'':'Путь на сетке не найден';
+    for (const [i,path] of paths.entries()) {
+      delete path.ids;
+      routes[team].push({...path,site,name:team+' → '+site+' · '+(i+1)});
+    }
+  }
+  function position(path,t) {
+    const pts=path.points;
+    if (t>=path.time) return pts[pts.length-1].p;
+    let lo=0, hi=pts.length-1;
+    while (hi-lo>1) { const mid=(lo+hi)>>1; if (pts[mid].t<=t) lo=mid; else hi=mid; }
+    return mix(pts[lo].p,pts[hi].p,(t-pts[lo].t)/(pts[hi].t-pts[lo].t||1));
+  }
+  progress('Проверяем прямую видимость между вариантами…');
+  const cases=[], spots=[];
+  for (const [ti,tPath] of routes.T.entries()) for (const [ci,cPath] of routes.CT.entries()) {
+    budget(true);
+    const end=Math.max(tPath.time,cPath.time), scenario={ti,ci,hit:null};
+    if (end>180) budget(false);
+    for (let i=0;i<=Math.ceil(end/.15);i++) {
+      const time=Math.min(i*.15,end), t=position(tPath,time), c=position(cPath,time);
+      if (!visible(t,c)) continue;
+      const hit={time,t,c};
+      scenario.hit=hit;
+      // Храним обе позиции. Соседние точки по разные стороны стены или
+      // перекрытия не объединяются, даже если на плане они совпадают.
+      let spot=spots.find(s=>[ ['t',t], ['c',c] ].every(([k,p])=>
+        Math.abs(p[2]-s.hit[k][2])<36 && xy(p,s.hit[k])<=128 && visible(p,s.hit[k])));
+      if (!spot) { spot={hit,ti,ci,count:0}; spots.push(spot); }
+      spot.count++;
+      break;
+    }
+    cases.push(scenario);
+  }
+  // Для плана показываем только поверхности, достижимые хотя бы от одного старта.
+  const queue=[...sources.T,...sources.CT], seen=new Set(queue);
+  for (let i=0;i<queue.length;i++) for (const e of links[queue[i]]) if (!seen.has(e.to)) {
+    seen.add(e.to); queue.push(e.to);
+  }
+  const floor=new Float32Array(queue.length*3);
+  queue.forEach((id,i)=>floor.set(nodes[id],3*i));
+  return {bounds,step,floor,routes,status,cases,spots:spots.sort((a,b)=>b.count-a.count || a.hit.time-b.hit.time),
+    totalNodes:nodes.length,elapsed:performance.now()-started};
+
+}
+
+/* Окно привязано к одному снимку карты. Повторное открытие перечитывает
+   геометрию, в том числе после переката тел или изменения параметров экспорта. */
+(function routePanel() {
+  const el=id=>document.getElementById(id);
+  const dialog=el('routeDialog'), status=el('routeStatus'), result=el('routeResult');
+  let worker=null, workerUrl='', resultData=null, serial=0, watchdog, spotMarkers=[];
+  const seconds=t=>t.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const coord=p=>p.map(Math.round).join(', ');
+  const colors={T:'#ffa060',CT:'#70c8ff'};
+
+  function stopWorker() {
+    clearTimeout(watchdog);
+    if (worker) worker.terminate();
+    if (workerUrl) URL.revokeObjectURL(workerUrl);
+    worker=null; workerUrl='';
+  }
+  dialog.addEventListener('close',()=>{ serial++; stopWorker(); resultData=null; });
+  el('routeClose').onclick=()=>dialog.close();
+
+  function options(select,items) {
+    select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));
+  }
+  function drawPlan(pair) {
+    const d=resultData, cv=el('routePlan'), ctx=cv.getContext('2d');
+    const [x0,y0,x1,y1]=d.bounds, size=cv.width, margin=18;
+    const k=(size-2*margin)/Math.max(x1-x0,y1-y0);
+    const sx=x=>(size-(x1-x0)*k)/2+(x-x0)*k, sy=y=>(size-(y1-y0)*k)/2+(y1-y)*k;
+    const level=el('routeLevel').value;
+    const show=z=>level==='all' || Math.floor(z/128)===Number(level);
+    ctx.clearRect(0,0,size,size);
+    const grid=d.step*k;
+    for (let i=0;i<d.floor.length;i+=3) {
+      const z=d.floor[i+2]; if (!show(z)) continue;
+      const light=Math.max(22,Math.min(49,33+z/32));
+      ctx.fillStyle='hsl(202 16% '+light+'%)';
+      ctx.fillRect(sx(d.floor[i])-grid/2,sy(d.floor[i+1])-grid/2,grid+.4,grid+.4);
+    }
+    const selected={T:d.routes.T[+el('routeT').value],CT:d.routes.CT[+el('routeCT').value]};
+    function line(path,team,primary) {
+      ctx.strokeStyle=colors[team]; ctx.globalAlpha=primary?1:.56;
+      ctx.lineWidth=primary?4:2; ctx.lineJoin='round'; ctx.setLineDash(primary?[]:[5,5]);
+      ctx.beginPath();
+      let previous=null;
+      for (const {p} of path.points) {
+        if (previous && show((p[2]+previous[2])/2)) {
+          ctx.moveTo(sx(previous[0]),sy(previous[1])); ctx.lineTo(sx(p[0]),sy(p[1]));
+        }
+        previous=p;
+      }
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha=1;
+    }
+    function marker(p,color,label,radius) {
+      if (!show(p[2])) return;
+      const x=sx(p[0]),y=sy(p[1]);
+      ctx.fillStyle=color; ctx.strokeStyle='#09131d'; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(x,y,radius,0,2*Math.PI); ctx.fill(); ctx.stroke();
+      if (label) {
+        ctx.font='bold 17px sans-serif'; ctx.strokeText(label,x+9,y-5);
+        ctx.fillText(label,x+9,y-5);
+      }
+    }
+    spotMarkers=[];
+    if (el('routeAllSpots').checked) {
+      ctx.font='bold 14px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      for (const [i,spot] of d.spots.entries()) for (const key of ['t','c']) {
+        const p=spot.hit[key]; if (!show(p[2])) continue;
+        const x=sx(p[0]),y=sy(p[1]),r=8+Math.min(5,spot.count);
+        spotMarkers.push({x,y,r,i});
+        ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='#192026'; ctx.fill();
+        ctx.strokeStyle=key==='t'?colors.T:colors.CT; ctx.lineWidth=2; ctx.stroke();
+        ctx.fillStyle='#ffe16b'; ctx.fillText(String(i+1),x,y);
+      }
+      ctx.textAlign='start'; ctx.textBaseline='alphabetic';
+    }
+    for (const team of ['T','CT']) {
+      const path=selected[team]; if (!path) continue;
+      for (const alt of d.routes[team]) if (alt.site===path.site && alt!==path) line(alt,team,false);
+    }
+    for (const team of ['T','CT']) {
+      const path=selected[team]; if (!path) continue;
+      line(path,team,true);
+      marker(path.points[0].p,colors[team],team,5);
+      marker(path.points[path.points.length-1].p,colors[team],path.site,5);
+    }
+    if (pair?.hit) {
+      const {t,c}=pair.hit;
+      if (show(t[2]) && show(c[2])) {
+        ctx.strokeStyle='#ffe16b'; ctx.lineWidth=2; ctx.setLineDash([6,3]);
+        ctx.beginPath(); ctx.moveTo(sx(t[0]),sy(t[1])); ctx.lineTo(sx(c[0]),sy(c[1])); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      marker(t,'#ffe16b','T',7); marker(c,'#ffe16b','CT',7);
+    }
+  }
+
+  function showPair() {
+    const d=resultData; if (!d) return;
+    const ti=Number(el('routeT').value), ci=Number(el('routeCT').value);
+    const pair=d.cases.find(s=>s.ti===ti && s.ci===ci), hit=pair?.hit;
+    el('routeHit').textContent=hit?
+      'Первый обзор через '+seconds(hit.time)+' с. Координаты ног (X, Y, Z) · T ('+coord(hit.t)+'), CT ('+coord(hit.c)+').':
+      pair?'До завершения пары на проверенных шагах времени контакта нет.':'Для сравнения нужны доступные пути обеих сторон.';
+    el('routeMovement').textContent=['T','CT'].flatMap(team=>{
+      const path=d.routes[team][team==='T'?ti:ci]; if (!path) return [];
+      return [team+' · '+Object.entries(path.movement).map(([m,t])=>m+' '+seconds(t)+' с').join(', ')];
+    }).join('. ');
+    drawPlan(pair);
+  }
+
+  function render(d) {
+    resultData=d;
+    const rows=[];
+    for (const site of ['A','B']) {
+      const t=d.routes.T.find(r=>r.site===site), c=d.routes.CT.find(r=>r.site===site);
+      const delta=t && c?t.time-c.time:null;
+      const earlier=delta===null?'—':Math.abs(delta)<.005?'Вместе':(delta>0?'CT':'T')+' на '+seconds(Math.abs(delta))+' с';
+      const tr=document.createElement('tr');
+      for (const value of [site,t?seconds(t.time):d.status['T'+site],c?seconds(c.time):d.status['CT'+site],earlier]) {
+        const td=document.createElement('td'); td.textContent=value; tr.append(td);
+      }
+      rows.push(tr);
+    }
+    el('routeTimes').replaceChildren(...rows);
+    for (const team of ['T','CT']) {
+      const select=el('route'+team), paths=d.routes[team];
+      options(select,paths.length?paths.map((r,i)=>[i,r.name+' · '+seconds(r.time)+' с']):[[-1,'Нет маршрутов']]);
+      select.disabled=!paths.length;
+    }
+    const levels=new Set();
+    for (let i=2;i<d.floor.length;i+=3) levels.add(Math.floor(d.floor[i]/128));
+    options(el('routeLevel'),[['all','Все отметки Z'],...Array.from(levels).sort((a,b)=>a-b).map(i=>[i,i*128+' … < '+(i+1)*128+' юн.'])]);
+    options(el('routeSpot'),[['','Выбрать место'],...d.spots.map((s,i)=>[i,'№ '+(i+1)+' · пар: '+s.count+' · '+seconds(s.hit.time)+' с'])]);
+    el('routeSpot').disabled=!d.spots.length;
+    el('routeCounts').textContent='Проверено пар маршрутов: '+d.cases.length+'. С прямым обзором: '+d.cases.filter(s=>s.hit).length+
+      '. Групп близких позиций: '+d.spots.length+'. Выбор места покажет одну из пар.';
+    result.hidden=false;
+    showPair();
+  }
+  for (const id of ['routeT','routeCT']) el(id).onchange=()=>{
+    el('routeSpot').value=''; showPair();
+  };
+  el('routeLevel').onchange=showPair;
+  el('routeAllSpots').onchange=showPair;
+  el('routePlan').onclick=e=>{
+    if (!resultData || !spotMarkers.length) return;
+    const cv=e.currentTarget, box=cv.getBoundingClientRect();
+    const x=(e.clientX-box.left)*cv.width/box.width, y=(e.clientY-box.top)*cv.height/box.height;
+    let closest=null, best=Infinity;
+    for (const mark of spotMarkers) {
+      const d=Math.hypot(x-mark.x,y-mark.y);
+      if (d<=mark.r+4 && d<best) {closest=mark; best=d;}
+    }
+    if (closest) {el('routeSpot').value=closest.i; el('routeSpot').onchange();}
+  };
+  el('routeSpot').onchange=()=>{
+    const v=el('routeSpot').value;
+    if (v==='') return;
+    const spot=resultData.spots[Number(v)];
+    el('routeT').value=spot.ti; el('routeCT').value=spot.ci; el('routeLevel').value='all'; showPair();
+  };
+
+  function open() {
+    if (dialog.open) return;
+    const token=++serial, map=cur;
+    result.hidden=true; resultData=null;
+    el('routeNumber').textContent=map?НОМЕР.код():'';
+    status.textContent=map?'Готовим геометрию открытой карты…':'Сначала откройте или сгенерируйте карту.';
+    dialog.showModal();
+    if (!map) return;
+    // Два кадра дают браузеру вывести окно до синхронного экспорта VMF.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if (token!==serial || !dialog.open) return;
+      const start=performance.now();
+      try {
+        if (cur!==map) throw Error('Карта сменилась. Откройте расчёт снова.');
+        const scene=ПРОГУЛКА.сценаКарты();
+        const data=routeGeometry(scene,[0,0,W*CELL,H*CELL],ПРОГУЛКА);
+        const script='const analyze='+physicalRoutes.toString()+';onmessage=e=>{try{const d=analyze(e.data,msg=>postMessage({msg}));postMessage({d},[d.floor.buffer]);}catch(err){postMessage({error:err.message});}}';
+        workerUrl=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));
+        worker=new Worker(workerUrl);
+        function fail(message) { stopWorker(); status.textContent=message; }
+        worker.onerror=e=>fail('Ошибка анализа: '+e.message);
+        worker.onmessage=({data})=>{
+          if (token!==serial) return;
+          if (data.msg) { status.textContent=data.msg; return; }
+          if (data.error) { fail(data.error); return; }
+          stopWorker(); render(data.d);
+          status.textContent='Доступных позиций от спавнов: '+(data.d.floor.length/3).toLocaleString('ru-RU')+
+            ' · шаг 32 юн. · расчёт со сценой '+seconds((performance.now()-start)/1000)+' с';
+        };
+        watchdog=setTimeout(()=>fail('Исчерпан бюджет анализа. Расчёт остановлен.'),30000);
+        worker.postMessage(data);
+      } catch (e) { stopWorker(); status.textContent='Расчёт прерван. '+e.message; }
+    }));
+  }
+  el('routeOpen').onclick=open;
+  el('routeBalance').onclick=open;
+})();
 /* Освещение статических брашей в координатах Source (Z вверх). Один атлас
    на прогулку. Замена текстуры в библиотеке меняет только альбедо. */
 const ОСВЕЩЕНИЕ = (() => {
@@ -7946,12 +8897,13 @@ const ОСВЕЩЕНИЕ = (() => {
     const mid=браши.length>>1;
     return {b, left:дерево(браши.slice(0,mid)), right:дерево(браши.slice(mid))};
   }
-  function луч(d){ return {d, inv:d.map(k => Math.abs(k)>1e-12 ? 1/k : 1e15)}; }
+  function луч(d){ return {d, inv:d.map(k => Math.abs(k)>1e-12 ? 1/k : 0)}; }
   function закрыт(node,p,r,длина){
     if(!node) return false;
     const b=node.b, inv=r.inv;
     let lo=0, hi=длина;
     for(let i=0;i<3;i++){
+      if(!inv[i]){ if(p[i]<b[i] || p[i]>b[i+3]) return false; continue; }
       const a=(b[i]-p[i])*inv[i], c=(b[i+3]-p[i])*inv[i];
       lo=Math.max(lo,Math.min(a,c)); hi=Math.min(hi,Math.max(a,c));
       if(hi<=lo) return false;
@@ -8004,12 +8956,23 @@ const ОСВЕЩЕНИЕ = (() => {
     for(let i=1;i<3;i++) if(Math.abs(g.n[i])>Math.abs(g.n[z])) z=i;
     const u=(z+1)%3, v=(z+2)%3;
     const us=g.v.map(p => p[u]), vs=g.v.map(p => p[v]);
-    const u0=Math.min(...us), v0=Math.min(...vs), du=Math.max(...us)-u0, dv=Math.max(...vs)-v0;
+    let u0=Math.min(...us), v0=Math.min(...vs);
+    const u1=Math.max(...us),v1=Math.max(...vs);
+    // Пол разбит на узкие параллельные браши. Одна мировая решётка
+    // даёт одинаковую билинейную интерполяцию с обеих сторон каждого стыка.
+    if(g.n[2]>0.99999999){
+      const cell=шаг/2, phase=cell*0.37;
+      u0=Math.floor((u0-phase)/cell)*cell+phase; v0=Math.floor((v0-phase)/cell)*cell+phase;
+      const w=1+Math.ceil((u1-u0)/cell), h=1+Math.ceil((v1-v0)/cell);
+      return {u,v,z,u0,v0,du:(w-1)*cell,dv:(h-1)*cell,w,h,cell};
+    }
+    const du=u1-u0,dv=v1-v0;
     const размер = d => d<шаг*0.45 ? 1 : Math.min(96,1+Math.ceil(d/шаг));
     return {u,v,z,u0,v0,du,dv,w:размер(du),h:размер(dv)};
   }
   function атлас(грани,мир,свет,maxTexture){
     const width=Math.min(1024,maxTexture), shade=освещённость(мир,свет);
+    const лимит=Math.min(2048,maxTexture);
     let layouts, height;
     for(let шаг=48;;шаг*=2){
       layouts=грани.map(g => ({g,a:участок(g,шаг)})).sort((l,r) => r.a.h-l.a.h);
@@ -8019,15 +8982,23 @@ const ОСВЕЩЕНИЕ = (() => {
         a.x=x; a.y=y; x+=a.w; row=Math.max(row,a.h);
       }
       height=Math.max(1,y+row);
-      if(height<=maxTexture) break;
+      if(height<=лимит && layouts.every(l => l.a.w<=width)) break;
+      // Минимум общих узлов для горизонтальной грани — четыре.
+      if(шаг>32768){ throw new Error('Слишком много граней для атласа освещения'); }
       if(грани.length>width*maxTexture) throw new Error('Слишком много граней для атласа освещения');
     }
-    const bytes=new Uint8Array(width*height*4);
+    const bytes=new Uint8Array(width*height*4), полы=new Map();
     for(const {g,a} of layouts){
       g.свет=a;
       const n=g.n;
       const radius=Math.max(...g.v.map(p => Math.hypot(p[0]-g.ц[0],p[1]-g.ц[1],p[2]-g.ц[2])));
-      const ближние=свет.лампы.filter(l => Math.hypot(l.p[0]-g.ц[0],l.p[1]-g.ц[1],l.p[2]-g.ц[2])<=radius+Math.min(800,l.range));
+      const ближние=свет.лампы.filter(l => Math.hypot(l.p[0]-g.ц[0],l.p[1]-g.ц[1],l.p[2]-g.ц[2])<=radius+(a.cell || 0)*2+Math.min(800,l.range));
+      let cache;
+      if(a.cell){
+        const z=g.ц[2];
+        if(!полы.has(z)) полы.set(z,new Map());
+        cache=полы.get(z);
+      }
       for(let j=0;j<a.h;j++) for(let i=0;i<a.w;i++){
         const p=[0,0,0];
         p[a.u]=a.u0+a.du*(a.w===1 ? 0.5 : i/(a.w-1));
@@ -8037,15 +9008,23 @@ const ОСВЕЩЕНИЕ = (() => {
         // может иметь общую вершину. Внешние углы наклонных полигонов
         // прижимаем к их контуру, чтобы за краем не подсвечивало сквозь стену.
         let fraction=1;
-        if(!g.пр) for(let k=0;k<g.v.length;k++){
+        if(!a.cell && !g.пр) for(let k=0;k<g.v.length;k++){
           const b=g.v[k], c=g.v[(k+1)%g.v.length], eu=c[a.u]-b[a.u], ev=c[a.v]-b[a.v];
           const side=(eu*(p[a.v]-b[a.v])-ev*(p[a.u]-b[a.u]))*n[a.z];
           if(side>=0) continue;
           const mid=(eu*(g.ц[a.v]-b[a.v])-ev*(g.ц[a.u]-b[a.u]))*n[a.z];
           fraction=Math.min(fraction,mid/(mid-side));
         }
-        for(let t=0;t<3;t++) p[t]=g.ц[t]+(p[t]-g.ц[t])*fraction+Math.max(-0.7,Math.min(0.7,(g.ц[t]-p[t])*fraction))+n[t]*0.8;
-        const rgb=shade(p,n,ближние), offset=((a.y+j)*width+a.x+i)*4;
+        if(!a.cell){
+          const dist=Math.hypot(p[0]-g.ц[0],p[1]-g.ц[1],p[2]-g.ц[2]);
+          fraction=Math.max(0,fraction-0.8/(dist || 1));
+          for(let t=0;t<3;t++) p[t]=g.ц[t]+(p[t]-g.ц[t])*fraction;
+        }
+        for(let t=0;t<3;t++) p[t]+=n[t]*0.8;
+        const key=cache && (Math.round(p[0]/a.cell)+','+Math.round(p[1]/a.cell));
+        let rgb=cache && cache.get(key);
+        if(!rgb){ rgb=shade(p,n,ближние); if(cache) cache.set(key,rgb); }
+        const offset=((a.y+j)*width+a.x+i)*4;
         for(let t=0;t<3;t++) bytes[offset+t]=Math.round(rgb[t]*255/1.35);
         bytes[offset+3]=255;
       }
@@ -8320,7 +9299,9 @@ const ПРОГУЛКА = (function(){
     if(наЗемле && (ух || уу)){                                       // ступенька: поднять, пройти, опустить
       const B = P.slice(); поОси(B, 2, И.шаг, h); поОси(B, 0, dx, h); поОси(B, 1, dy, h); поОси(B, 2, -И.шаг - 1, h);
       const далА = Math.hypot(A[0]-P[0], A[1]-P[1]), далБ = Math.hypot(B[0]-P[0], B[1]-P[1]);
-      if(далБ > далА + 0.5 && твёрдо([B[0], B[1], B[2] - 0.5], h)){ P.splice(0, 3, ...B); return [false, false]; }
+      // Первый кадр медленного шага после упора проходит лишь 0.36u.
+      // Сравниваем с допуском коллизии, иначе каждый кадр вновь гасит скорость.
+      if(далБ > далА + 0.01 && твёрдо([B[0], B[1], B[2] - 0.5], h)){ P.splice(0, 3, ...B); return [false, false]; }
     }
     P.splice(0, 3, ...A); return [ух, уу];
   }
@@ -8567,7 +9548,7 @@ const ПРОГУЛКА = (function(){
   }
 
   /* ---- разметка ---- */
-  function разметка(){
+  function разметка(естьАпартаменты){
     const o = document.createElement('div'); o.id = 'progulka';
     o.innerHTML = `<canvas class="pg-3d" tabindex="-1" aria-label="Вид от первого лица"></canvas><div class="pg-pricel"></div>
       <canvas class="pg-radar"></canvas><div class="pg-mesto"></div>
@@ -8577,6 +9558,7 @@ const ПРОГУЛКА = (function(){
       <div class="pg-pauza">
         <b class="pg-zag">Прогулка по карте</b>
         <div class="pg-knopki"><button class="pg-dalee">▶ Продолжить</button><button class="pg-kartu">Карта (M)</button><button class="pg-vyhod">✕ Выйти</button></div>
+        ${естьАпартаменты ? '<button class="pg-apartments gen alt">Ко входу в апартаменты (5)</button>' : ''}
         <button class="pg-materials gen alt">Материалы CS2</button><small class="pg-library-error"></small>
         <label class="pg-pol">Чувствительность мыши <span class="pg-chv"></span>
           <input type="range" class="pg-chuvstv" min="0.3" max="3" step="0.1"></label>
@@ -8618,6 +9600,11 @@ const ПРОГУЛКА = (function(){
   }
   function качество(){ const к = КАЧЕСТВО[настр.качество]; масштаб(к ? к : Math.min(1, devicePixelRatio || 1)); st.кадры = []; }
 
+  function сценаКарты(){
+    useCur();
+    return ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
+  }
+
   async function открыть(){
     if(st || !cur) return;
     const кн = document.getElementById('walk'); const было = кн.textContent; кн.textContent = 'загружаю…'; кн.disabled = true;
@@ -8625,10 +9612,10 @@ const ПРОГУЛКА = (function(){
     try{ await грузитьThree(); }
     catch(e){ кн.textContent = было; кн.disabled = false; alert(ПАЛИТРА_CS2.режим ? 'Не удалось прочитать локальный three.min.js.' : 'Прогулке нужен интернет: three.js берётся с cdnjs.cloudflare.com.'); return; }
     try{ база = await ПАЛИТРА_CS2.загрузить(); }catch(e){ ошибка = e.message; }
-    useCur();
-    const scene = ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
+    const scene = сценаКарты();
     кн.textContent = было; кн.disabled = false;
-    const o = разметка(), canvas = o.querySelector('.pg-3d');
+    const путьВхода = cur.yarusy?.paths.lower;
+    const o = разметка(путьВхода), canvas = o.querySelector('.pg-3d');
     const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     const С = new THREE.Scene(); const небо = 0xb9cde0; С.background = new THREE.Color(небо); С.fog = new THREE.Fog(небо, 2500, 9000);
     const мирГр = new THREE.Group(); мирГр.rotation.x = -Math.PI / 2; С.add(мирГр);   // Source: z вверх
@@ -8653,6 +9640,10 @@ const ПРОГУЛКА = (function(){
       const границы = габарит(e.polys.flatMap(p => p.poly.verts));
       точки.push({p: центр(e), границы, имя: 'плент ' + 'AB'[i]});
     });
+    if(путьВхода){
+      const [улица, дверь] = путьВхода;
+      точки[4] = {p: улица, рыск: Math.atan2(дверь[1]-улица[1], дверь[0]-улица[0]), имя: 'Вход в апартаменты'};
+    }
     const места = scene.ents.filter(e => e.cls === 'env_cs_place').flatMap(e => e.polys.map(({poly}) => ({
       имя: e.props.place_name || '', b: габарит(poly.verts), пл: грани(poly).map(g => [g.n[0], g.n[1], g.n[2], g.d]) })));
 
@@ -8714,6 +9705,7 @@ const ПРОГУЛКА = (function(){
     document.addEventListener('pointerlockchange', захват);
     canvas.onclick = () => { if(режим === 'пауза') продолжить(); };
     o.querySelector('.pg-dalee').onclick = продолжить;
+    if(путьВхода) o.querySelector('.pg-apartments').onclick = () => { прыгнутьК(4); продолжить(); };
     подсказка.querySelector('button').onclick = () => переключить('пауза');
     o.querySelector('.pg-vyhod').onclick = закрыть;
     const большаяКарта = () => { переключить('карта'); рисоватьРадар(картаЦв, true); };
@@ -8766,7 +9758,7 @@ const ПРОГУЛКА = (function(){
       if(режим !== 'игра') return;
       st.клав[e.code] = true;
       if(e.code === 'KeyV'){ st.полёт = !st.полёт; сообщить(st.полёт ? 'полёт: сквозь стены, колесо — скорость' : 'пешком'); }
-      if(/^Digit[1-4]$/.test(e.code)) прыгнутьК(+e.code.slice(5) - 1);
+      if(/^Digit[1-5]$/.test(e.code)) прыгнутьК(+e.code.slice(5) - 1);
       if(e.code === 'KeyP') копироватьТочку();
       if(e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); };
     const вверх = e => { if(st) st.клав[e.code] = false; };
@@ -8826,7 +9818,7 @@ const ПРОГУЛКА = (function(){
 
   document.getElementById('walk').onclick = открыть;
   /* для приборов: держать клавиши сек секунд без мыши и экрана */
-  return { открыть, закрыть, прыгнутьК: i => прыгнутьК(i), полПод: (x, y) => полПод(x, y),
+  return { открыть, закрыть, сценаКарты, грани, габарит, прыгнутьК: i => прыгнутьК(i), полПод: (x, y) => полПод(x, y),
     поставить: P => поставить(P),
     тест: (клав, сек, рыск) => { if(!st) return null; if(рыск !== undefined) st.рыск = рыск; st.клав = клав || {};
       for(let t = 0; t < сек; t += 1/60) шаг(1/60); st.клав = {}; рисовать(true);
@@ -8842,7 +9834,6 @@ const ВЫГРУЗКА_VMAP = (function(){
   const М = {};
   const require = n => М[n.split('/').pop().replace(/\.js$/, '')];
 (function(module, require){
-'use strict';
 /* KeyValues2 — текстовый DMX, в котором Hammer CS2 сохраняет .vmap.
    Разбор и запись. Порядок атрибутов сохраняется: Hammer пишет их в своём
    порядке, и мы повторяем его, чтобы файл не отличался от «родного». */
@@ -8956,7 +9947,6 @@ module.exports = { El, parse, write, idGen };
 
 })(М.kv2 = { exports: {} }, require); М.kv2 = М.kv2.exports;
 (function(module, require){
-'use strict';
 /* ЗАПИСЬ .vmap (Hammer CS2) БЕЗ .vmf-ПОСРЕДНИКА.
 
    Каркас файла и каждый меш берутся из ОБРАЗЦА — файла, сохранённого его
@@ -9222,7 +10212,6 @@ module.exports = { toVmap, boxPoly, halfEdges, newell, texAxes, faceTex, texture
 
 })(М.vmap = { exports: {} }, require); М.vmap = М.vmap.exports;
 (function(module, require){
-'use strict';
 /* ПЕРЕВОД .vmf -> .vmap так же, как это делает его Hammer при импорте.
 
    Зачем. Генератор умеет печатать .vmf, а Hammer при импорте переводит его

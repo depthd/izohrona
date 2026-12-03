@@ -202,3 +202,24 @@
   #mark{position:fixed; left:16px; top:12px; z-index:4; pointer-events:none;
     font-family:var(--mono); font-size:11px; letter-spacing:.2em; text-transform:uppercase;
     color:#46586b;}
+
+  #routeDialog{color:var(--ink);background:#111b24;border:1px solid #405463;
+    border-radius:12px;width:min(1080px,94vw);max-height:92vh;padding:0;box-shadow:0 16px 70px #0009}
+  #routeDialog::backdrop{background:#050a10cc}
+  .route-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 22px 10px}
+  .route-header h2,.route-data h3{margin:0 0 6px}
+  .route-header code{color:#aac0cf;font-size:12px;overflow-wrap:anywhere}
+  #routeDialog p{font-size:13px;line-height:1.55;margin:9px 0}
+  #routeDialog #routeStatus{margin:0 22px 14px;color:#b9c9d4}
+  .route-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);gap:20px;padding:0 22px 18px}
+  #routePlan{width:100%;height:auto;display:block;background:#0a1017;border:1px solid #344650;border-radius:8px}
+  #routeDialog select{color:#f0f3f5;background:#162631;font:inherit;border:1px solid #45606f;border-radius:5px;padding:5px;max-width:100%;min-width:0}
+  #routeDialog label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:13px}
+  .route-data label select{flex:1}
+  #routeDialog .route-overlay{justify-content:flex-start}
+  .route-data h3{font-size:16px}
+  .route-data table{width:100%;border-collapse:collapse;font:13px var(--mono);margin:7px 0 20px}
+  .route-data th,.route-data td{padding:7px 3px;text-align:left;border-bottom:1px solid #32434f}
+  .route-data details{margin-top:16px;font-size:13px}
+  .route-t{color:#ffa060}.route-ct{color:#70c8ff}
+  @media(max-width:720px){.route-layout{grid-template-columns:1fr;padding:0 12px 12px}.route-header{padding:12px}.route-plot{max-width:540px}}

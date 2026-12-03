@@ -247,10 +247,10 @@ function buildVMF(cur){
     const ut=U.ut, vt=U.vt, ub=U.ub, vb=U.vb, uY=U.uY, uXw=U.uX, vw=U.vw;
     const s=[ S6(`${x0} ${y1} ${z1}`,`${x1} ${y1} ${z1}`,`${x1} ${y0} ${z1}`,mp(qq.t),ut,vt),
       S6(`${x0} ${y0} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y1} ${z0}`,mp(qq.b),ub,vb),
-      S6(`${x0} ${y1} ${z1}`,`${x0} ${y0} ${z1}`,`${x0} ${y0} ${z0}`,mp(qq.w),uY,vw),
-      S6(`${x1} ${y1} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y0} ${z1}`,mp(qq.w),uY,vw),
-      S6(`${x1} ${y1} ${z1}`,`${x0} ${y1} ${z1}`,`${x0} ${y1} ${z0}`,mp(qq.w),uXw,vw),
-      S6(`${x1} ${y0} ${z0}`,`${x0} ${y0} ${z0}`,`${x0} ${y0} ${z1}`,mp(qq.w),uXw,vw)];
+      S6(`${x0} ${y1} ${z1}`,`${x0} ${y0} ${z1}`,`${x0} ${y0} ${z0}`,qq.sides?.[0] || mp(qq.w),uY,vw),
+      S6(`${x1} ${y1} ${z0}`,`${x1} ${y0} ${z0}`,`${x1} ${y0} ${z1}`,qq.sides?.[1] || mp(qq.w),uY,vw),
+      S6(`${x1} ${y1} ${z1}`,`${x0} ${y1} ${z1}`,`${x0} ${y1} ${z0}`,qq.sides?.[2] || mp(qq.w),uXw,vw),
+      S6(`${x1} ${y0} ${z0}`,`${x0} ${y0} ${z0}`,`${x0} ${y0} ${z1}`,qq.sides?.[3] || mp(qq.w),uXw,vw)];
     return `\tsolid\n\t{\n\t"id" "${sid}"\n${s.join("\n")}\n\t\teditor { "color" "${q.col}" }\n\t}`; }
 
   /* v116. ИНСТРУМЕНТАЛЬНЫЕ БРАШИ МИМО ВЫЧИТАНИЯ.
@@ -366,7 +366,16 @@ function buildVMF(cur){
     ZE[z]=ZCOL[z].join(' '); }
   const BULK={t:{p:matOf(3,'w'),s:UVS},w:{p:matOf(3,'w'),s:UVS},b:{p:matOf(3,'w'),s:UVS}};   // внутренние массивы стен: нейтраль мида
   const zAt=i=>{ const v=Z.zid[i]; return v===255?MIDZONE():v; };
-  const wzAt=i=>Z.wzid[i];
+  const plan=cur.plan||(cur.plan=planStructures(cur,TUNP));
+  const finishes=V79.pal && planPlaceFinishes(cur,Z,W,H);
+  const surface=p=>({p,s:8}); // период 128u, начало в мировом нуле
+  const solidMat=p=>{ const m=surface(p); return {t:m,w:m,b:m}; };
+  const floorKey=i=>finishes ? finishes.ground[i] : zAt(i);
+  const floorMat=(key,i)=>finishes ? {t:surface(finishes.floorPaths[key]),
+    w:surface(finishes.at(i).trim),b:surface(finishes.at(i).trim)} : ZF[key];
+  const floorAt=i=>floorMat(floorKey(i),i);
+  const facade=(x,y,w,h,zi)=>finishes ? finishes.wall(x,y,w,h,finishes.region(zi)) :
+    (zi===255 ? BULK : ZW[zi]);
   // площадка плента (3x3 вокруг точки закладки) получает материал плента — единственное
   // насыщенное пятно в зоне, видно откуда угодно.
   const siteCell=new Uint8Array(W*H);
@@ -381,10 +390,12 @@ function buildVMF(cur){
   if(LMARK) for(const j of Z.junc){ const i=j.y*W+j.x; if(g[i]&&!siteCell[i]) lmCell[i]=1; }
   const PCLIP="TOOLS/TOOLSPLAYERCLIP";   // v70: держит игрока, пропускает пули и гранаты
   const FLOORMAT=ZF[3], WALLMAT=BULK, COVMAT=ZC[3];   // дефолты для структур, у которых зона не определена
-  const plan=cur.plan||(cur.plan=planStructures(cur,TUNP));
   if(cur.yarusy){
-    const p=cur.yarusy, zi=zAt(Math.floor(H-p.paths.lower[0][1]/S)*W+Math.floor(p.paths.lower[0][0]/S));
-    const materials={wall:ZW[zi],floor:ZF[zi],step:ZP[zi]};
+    const p=cur.yarusy, [x,y]=p.paths.lower[0];
+    const i=Math.floor(H-y/S)*W+Math.floor(x/S), zi=zAt(i);
+    const finish=finishes && finishes.at(i);
+    const materials=finish ? {wall:solidMat(finish.wall),floor:floorAt(i),step:solidMat(finish.trim)} :
+      {wall:ZW[zi],floor:ZF[zi],step:ZP[zi]};
     YARUSY.emit(p,(x,y,z,X,Y,Z,role)=>solids.push(box(x,y,z,X,Y,Z,materials[role])));
   }
   // плато паласов: исключаем из клин-мешера (иначе обрыв размажется в пандус) и кладём плоскими коробками
@@ -428,18 +439,18 @@ function buildVMF(cur){
     if(!V132.plain) for(const p of FP){ if(p.ax==='F') continue;
       const X0=wx(p.x0), X1=wx(p.x1+1), Y0=wy(p.y1+1), Y1=wy(p.y0);
       if(X1-X0<1 || Y1-Y0<1) continue;
-      const zi=zAt(((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1)); ECOL=ZE[zi];   // v58: пандус наследует зону
+      const center=((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1), zi=zAt(center); ECOL=ZE[zi];   // v58: пандус наследует зону
       /* Верх клина линеен: у wedgeX ta стоит на X0 и tb на X1, у wedgeY ta на Y0
          и tb на Y1. Значит поверхность в центре клетки берётся ровно так же. */
       if(p.ax==='X'){ const zL=p.rev?p.zB:p.zA, zR=p.rev?p.zA:p.zB;
         const ta=qz(zL), tb=qz(zR);
-        solids.push(wedgeX(X0,Y0,baseZ, X1,Y1, ta, tb, ZF[zi]));
+        solids.push(wedgeX(X0,Y0,baseZ, X1,Y1, ta, tb, floorAt(center)));
         for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
           for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++)
             SURF[y*W+x]=ta+(tb-ta)*((wx(x)+hc-X0)/Math.max(1,X1-X0)); }
       else { const zN=p.rev?p.zA:p.zB, zS=p.rev?p.zB:p.zA;
         const ta=qz(zN), tb=qz(zS);
-        solids.push(wedgeY(X0,Y0,baseZ, X1,Y1, ta, tb, ZF[zi]));
+        solids.push(wedgeY(X0,Y0,baseZ, X1,Y1, ta, tb, floorAt(center)));
         for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
           for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++)
             SURF[y*W+x]=ta+(tb-ta)*((wy(y+1)+hc-Y0)/Math.max(1,Y1-Y0)); }
@@ -458,13 +469,11 @@ function buildVMF(cur){
            особым (sf=1). В игре это читается как детские опознавательные знаки —
            цветные квадраты на полу. Убрано: пол везде обычный, материал зоны.
            Косяки дверей и лендмарки-габариты остаются, красится только пол. */
-        const k=qz(zf[i])+'|'+zAt(i)+'|0'; (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
-      for(const k in lv){ const pr=k.split('|'), zt=parseInt(pr[0]), zi=+pr[1], sf=+pr[2];
-        ECOL=ZE[zi];
-        const km={p:matOf(zi,'k'),s:UVS};
-        const mat = sf===2 ? {t:km,w:{p:matOf(zi,'t'),s:UVS},b:{p:matOf(zi,'t'),s:UVS}} : (sf?ZP[zi]:ZF[zi]);
-        for(const [x,y,w,h] of greedy(lv[k]))
-          solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),zt, mat)); } ECOL="0 180 220"; }
+        const k=qz(zf[i])+'|'+floorKey(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
+      for(const k in lv){ const [zt,key]=k.split('|').map(Number);
+        for(const [x,y,w,h] of greedy(lv[k])){ const i=y*W+x;
+          ECOL=ZE[zAt(i)];
+          solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),zt,floorMat(key,i))); } } ECOL="0 180 220"; }
   } else
   { const rmp=cur.rampMask||new Uint8Array(W*H), stm=cur.stairMask||new Uint8Array(W*H);
     const wc=new Uint8Array(W*H);
@@ -475,18 +484,18 @@ function buildVMF(cur){
       RAMPC[i]=1;
       if(Math.abs(zEn-zWn)>=Math.abs(zNn-zSn)){
         const ta=qz((zWn+zi)/2), tb=qz((zi+zEn)/2);
-        solids.push(wedgeX(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, FLOORMAT));
+        solids.push(wedgeX(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, floorAt(i)));
         SURF[i]=(ta+tb)/2;
       } else {
         const ta=qz((zSn+zi)/2), tb=qz((zi+zNn)/2);
-        solids.push(wedgeY(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, FLOORMAT));
+        solids.push(wedgeY(wx(x),wy(y+1),baseZ, wx(x+1),wy(y), ta, tb, floorAt(i)));
         SURF[i]=(ta+tb)/2; } }
-    const levels={}; for(let i=0;i<W*H;i++) if(g[i]&&!pal[i]&&!wc[i]){ const lv=qz(zf[i]); (levels[lv]=levels[lv]||new Uint8Array(W*H))[i]=1; }
+    const levels={}; for(let i=0;i<W*H;i++) if(g[i]&&!pal[i]&&!wc[i]){ const lv=qz(zf[i])+'|'+floorKey(i); (levels[lv]=levels[lv]||new Uint8Array(W*H))[i]=1; }
     for(const lv in levels){ const top=parseInt(lv); for(const [x,y,w,h] of greedy(levels[lv]))
-      solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),top, FLOORMAT)); } }
+      solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),top, floorAt(y*W+x))); } }
   // плато паласов: плоские коробки от базы до topZ, обрыв остаётся резким (дроп-край)
   if(cur.palaces) for(const p of cur.palaces){
-    solids.push(box(wx(p.x0),wy(p.y1+1),baseZ, wx(p.x1+1),wy(p.y0),qz(p.topZ), FLOORMAT));
+    solids.push(box(wx(p.x0),wy(p.y1+1),baseZ, wx(p.x1+1),wy(p.y0),qz(p.topZ), floorAt(((p.y0+p.y1)>>1)*W+((p.x0+p.x1)>>1))));
     const tz=qz(p.topZ);
     for(let y=Math.max(0,p.y0);y<=Math.min(H-1,p.y1);y++)
       for(let x=Math.max(0,p.x0);x<=Math.min(W-1,p.x1);x++) SURF[y*W+x]=tz; }
@@ -529,10 +538,9 @@ function buildVMF(cur){
   const patch=new Uint8Array(W*H); let nPatch=0;
   for(let i=0;i<W*H;i++) if(g[i]&&!covered[i]){ patch[i]=1; nPatch++; }
   if(nPatch){ const lv={};
-    for(let i=0;i<W*H;i++) if(patch[i]){ const k=qz(zf[i])+'|'+zAt(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
-    for(const k in lv){ const pr=k.split('|'), zi=+pr[1]; ECOL=ZE[zi];
-      for(const [x,y,w,h] of greedy(lv[k]))
-        solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),parseInt(pr[0]), ZF[zi])); } ECOL="0 180 220"; }
+    for(let i=0;i<W*H;i++) if(patch[i]){ const k=qz(zf[i])+'|'+floorKey(i); (lv[k]=lv[k]||new Uint8Array(W*H))[i]=1; }
+    for(const k in lv){ const pr=k.split('|'), zi=+pr[1]; for(const [x,y,w,h] of greedy(lv[k]))
+        solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),parseInt(pr[0]), floorMat(zi,y*W+x))); } ECOL="0 180 220"; }
   cur.__holesPatched=nPatch;
   cur.__ftopC=null;   // выставляется ниже, когда карта высот пола готова (для диагностики)
   // стены: не-пол -> пол..потолок (включая периметр острова — он emergent из g). VIS-чисто до крышки.
@@ -705,9 +713,11 @@ function buildVMF(cur){
           if(r.terr&&r.top-64-r.lf<mt) mt=r.top-64-r.lf; }
         cur.__minClear=mc; cur.__minTerr=(mt>1e8?null:mt); }
       const fronts=V64.decor ? chooseFrontages(rects,W,H,S,g,SURF,OCC) : new Map();
-      const shutter={p:M_.fWood,s:UVS}, trim={p:DARKTRIM,s:UVS};
       for(const r of rects){
-        const mat=r.zi===255?BULK:ZW[r.zi], top=r.terr?r.top-64:r.top;
+        const finish=finishes && finishes.region(r.zi);
+        const shutter=finish ? surface(finish.cover) : {p:M_.fWood,s:UVS};
+        const trim=finish ? surface(finish.trim) : {p:DARKTRIM,s:UVS};
+        const mat=facade(r.x,r.y,r.w,r.h,r.zi), top=r.terr?r.top-64:r.top;
         ECOL=r.zi===255?"70 80 92":ZE[r.zi];
         const f=fronts.get(r);
         if(f) decor[emitFrontage(f,S,wx,wy,baseZ,top,mat,shutter,trim,emit)]++;
@@ -730,8 +740,8 @@ function buildVMF(cur){
     } else {
       const wgrp={};
       for(let i=0;i<W*H;i++) if(wm[i]){ const k=String(wzSm[i]); (wgrp[k]=wgrp[k]||new Uint8Array(W*H))[i]=1; }
-      for(const k in wgrp){ const zi=+k; const mat=(zi===255)?BULK:ZW[zi]; ECOL=(zi===255)?"70 80 92":ZE[zi];
-        for(const [x,y,w,h] of greedy(wgrp[k])) solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),CEIL, mat)); }
+      for(const k in wgrp){ const zi=+k; ECOL=(zi===255)?"70 80 92":ZE[zi];
+        for(const [x,y,w,h] of greedy(wgrp[k])) solids.push(box(wx(x),wy(y+h),baseZ, wx(x+w),wy(y),CEIL, facade(x,y,w,h,zi))); }
       ECOL="0 180 220";
     }
   } else {
@@ -785,13 +795,13 @@ function buildVMF(cur){
         if(V66.facade){
           const WH=[288,320,352,384,416][hsh(x,y,9)%5];
           const ftw=qz(zf[i]||0), wtop=ftw+WH;
-          solids.push(box(X0,Y0,baseZ, X1,Y1, wtop, WALLMAT));
+          solids.push(box(X0,Y0,baseZ, X1,Y1, wtop, facade(x,y,1,1,zAt(i))));
           const ND2={p:M_.NODRAW,s:UVS};
           solids.push(box(X0,Y0,wtop, X1,Y1, CEIL, {t:ND2,w:ND2,b:ND2}));
-        } else solids.push(box(X0,Y0,baseZ, X1,Y1,CEIL, WALLMAT)); }
+        } else solids.push(box(X0,Y0,baseZ, X1,Y1,CEIL, facade(x,y,1,1,zAt(i)))); }
       // фартук пола в отвоёванной полосе, на высоте соседа. БЕЗ него полоса стала бы новой дырой.
       const ap=(ax0,ay0,ax1,ay1,nx,ny)=>{ if(ax1-ax0<8||ay1-ay0<8) return;
-        solids.push(box(ax0,ay0,baseZ, ax1,ay1, qz(zf[ny*W+nx]), FLOORMAT)); nApron++; };
+        solids.push(box(ax0,ay0,baseZ, ax1,ay1, qz(zf[ny*W+nx]), floorAt(ny*W+nx))); nApron++; };
       if(iw)  ap(wx(x),       wy(y+1),    wx(x)+iw,   wy(y),      x-1, y);
       if(ie)  ap(wx(x+1)-ie,  wy(y+1),    wx(x+1),    wy(y),      x+1, y);
       if(is)  ap(wx(x)+iw,    wy(y+1),    wx(x+1)-ie, wy(y+1)+is, x,   y+1);
@@ -811,7 +821,7 @@ function buildVMF(cur){
   if(V83.site){ let nsb=0;
     for(const k of ['A','B']){ const p=cur.m&&cur.m.pts?cur.m.pts[k]:null; if(!p) continue;
       const zi=zAt(p[1]*W+p[0]);
-      const ac={p:matOf(zi,'k'),s:UVS}, AC={t:ac,w:ac,b:ac};
+      const ac=finishes ? surface(finishes.at(p[1]*W+p[0]).accent) : {p:matOf(zi,'k'),s:UVS}, AC={t:ac,w:ac,b:ac};
       const hs9=(q,w)=>{ let h=((q*73856093)^(w*19349663)^(cur.seed>>>0))>>>0;
         return (Math.imul(h^(h>>>13),1274126177)>>>0)^(h>>>16); };
       const R=2+(hs9(p[0],p[1])%2), ft=qz(zf[p[1]*W+p[0]]);
@@ -853,15 +863,15 @@ function buildVMF(cur){
            «сюда ни спавн, ни тело», и печатается фаска именно наклонной. */
         if(S2.d==='X'){ for(let q=a;q<=b;q++){ const j=q*W+S2.f; if(j>=0&&j<W*H) RAMPC[j]=1; } }
         else          { for(let q=a;q<=b;q++){ const j=S2.f*W+q; if(j>=0&&j<W*H) RAMPC[j]=1; } }
-        if(S2.d==='X'){ const zi=zAt(((a+b)>>1)*W+S2.f); ECOL=ZE[zi];
+        if(S2.d==='X'){ const i=((a+b)>>1)*W+S2.f, zi=zAt(i); ECOL=ZE[zi];
           /* v83: было от baseZ — получалась глыба в полный рост, и её бока торчали сквозь
              соседний пол. Теперь клин лежит НА полу, утопленный на 8u: пересечение спрятано
              внутри половой коробки, наружу выходит только сам скат. */
           solids.push(wedgeX(wx(S2.f),wy(b+1),S2.lo-8, wx(S2.f+1),wy(a),
-                             S2.up?S2.lo:S2.hi, S2.up?S2.hi:S2.lo, ZF[zi])); }
-        else { const zi=zAt(S2.f*W+((a+b)>>1)); ECOL=ZE[zi];
+                             S2.up?S2.lo:S2.hi, S2.up?S2.hi:S2.lo, floorAt(i))); }
+        else { const i=S2.f*W+((a+b)>>1), zi=zAt(i); ECOL=ZE[zi];
           solids.push(wedgeY(wx(a),wy(S2.f+1),S2.lo-8, wx(b+1),wy(S2.f),
-                             S2.up?S2.hi:S2.lo, S2.up?S2.lo:S2.hi, ZF[zi])); } };
+                             S2.up?S2.hi:S2.lo, S2.up?S2.lo:S2.hi, floorAt(i))); } };
       /* v86: одиночный стык в одну клетку давал тонкий клин-щепку. Такие пропускаем,
          клин ставим только на сплошную сторону от minRun клеток и длиннее. */
       /* v124. Порог был V79.minRun=1 — «одна КЛЕТКА». На 96u это 96 юнитов, то есть
@@ -899,10 +909,10 @@ function buildVMF(cur){
         const X0=wx(x),X1=wx(x+1),Y0=wy(y+1),Y1=wy(y);
         for(let k=1;k<n;k++){ const dep=Math.round(96*(n-k)/n), zz=z0+Math.round(dz*k/n);
           if(dep<24) continue;
-          if(d[0]>0)      solids.push(box(X1-dep,Y0,baseZ, X1,Y1,zz, ZF[zi]));
-          else if(d[0]<0) solids.push(box(X0,Y0,baseZ, X0+dep,Y1,zz, ZF[zi]));
-          else if(d[1]>0) solids.push(box(X0,Y0,baseZ, X1,Y0+dep,zz, ZF[zi]));
-          else            solids.push(box(X0,Y1-dep,baseZ, X1,Y1,zz, ZF[zi]));
+          if(d[0]>0)      solids.push(box(X1-dep,Y0,baseZ, X1,Y1,zz, floorAt(i)));
+          else if(d[0]<0) solids.push(box(X0,Y0,baseZ, X0+dep,Y1,zz, floorAt(i)));
+          else if(d[1]>0) solids.push(box(X0,Y0,baseZ, X1,Y0+dep,zz, floorAt(i)));
+          else            solids.push(box(X0,Y1-dep,baseZ, X1,Y1,zz, floorAt(i)));
           nst++; } } }
     ECOL="0 180 220"; cur.__corner=nst; }
   if(V81.ladder){ const LAD="TOOLS/TOOLSINVISIBLELADDER"; const cand=[];
@@ -1178,7 +1188,10 @@ function buildVMF(cur){
     // укрытие в открытом дворе читается как каменное ограждение.
     const barrier=V64.decor && (c.courtCover || (!cargo.has(c) && c.kind==='crate'));
     if(barrier) decor.barriers++;
-    const cmat=barrier || (V70.sky&&c.hgt==='full') ? (ZW[zi]||BULK) : ZC[zi];
+    const wallCover=barrier || (V70.sky&&c.hgt==='full');
+    const finish=finishes && finishes.at(i);
+    const cmat=finish ? solidMat(wallCover ? finish.wall : finish.cover) :
+      wallCover ? (ZW[zi]||BULK) : ZC[zi];
     /* v71: rboxZ крутил коробку вокруг центра, а границы брались по клетке -> повёрнутое тело
        вылезало наружу (при 45 град у 3-клеточного забора до 88u) и лезло в проход, которого
        проверка не видела. Ужимаем до вписанного размера: тело остаётся внутри своей клетки. */
@@ -1267,7 +1280,7 @@ function buildVMF(cur){
       const {Т,У,ВР,ВУ,И,НИЗ,яX0,яY0,яX1,яY1,яTop}=рама;
       /* Рама — ТРИМ своей зоны: он тёмный и контрастирует с акцентом укрытия.
          Его слова: «края конечно делай другой текстуры». */
-      const тр=(ZF[zi]&&ZF[zi].w)||{p:DARKTRIM,s:UVS};
+      const тр=finishes ? surface(finishes.at(i).trim) : (ZF[zi]&&ZF[zi].w)||{p:DARKTRIM,s:UVS};
       const рм={t:тр,w:тр,b:тр};
       /* Вылет мерится ОТ СВОЕЙ ГРАНИ, поэтому на дальней стороне начало другое.
          Сверка с его ящиком: первая попытка дала 14 кусков из 21, и все семь
@@ -1323,7 +1336,9 @@ function buildVMF(cur){
     for(const L of cur.lmarks){
       const ci=Math.min(W*H-1,Math.max(0,(L.cy|0)*W+(L.cx|0)));
       const zi=zAt(ci); ECOL=ZE[zi];
-      const body=ZC[zi], trim=ACCM;                      // корпус — акцент зоны, обвязка тёмная
+      const finish=finishes && finishes.at(ci);
+      const body=finish ? solidMat(landmarkFinish(L.k,finish)) : ZC[zi];
+      const trim=finish ? solidMat(finish.accent) : ACCM;
       /* v128. Было: САМАЯ ВЫСОКАЯ точка следа по zfield — «чтобы угол не зависал
          над обрывом». На деле это ровно обратное: предмет вставал на верхнюю
          ступень и висел над нижней, а на пандусе zfield вообще не та высота.
@@ -1532,9 +1547,12 @@ function buildVMF(cur){
         if(V70.roofslab&&!V72.clipLid) solids.push(box(wx(x),wy(y+h),rz+96, wx(x+w),wy(y), Math.min(CEIL,rz+96+320), PCLIP)); } } }
   const ents2=[];
   if(DOORS) for(const d of plan.doors){
-    const zi=zAt(d.y*W+d.x);
-    if(emitPassage(d,W,H,S,g,wm,SURF,rzCell,wx,wy,emit,ZW[zi]||WALLMAT,
-                   {p:DARKTRIM,s:UVS},LMARK && V63.arch && !без('косяки'))) decor.arches++;
+    const i=d.y*W+d.x, zi=zAt(i);
+    const finish=finishes && finishes.at(i);
+    const jamb=finish ? solidMat(finish.wall) : ZW[zi]||WALLMAT;
+    const lintel=finish ? surface(finish.trim) : {p:DARKTRIM,s:UVS};
+    if(emitPassage(d,W,H,S,g,wm,SURF,rzCell,wx,wy,emit,jamb,lintel,
+                   LMARK && V63.arch && !без('косяки'))) decor.arches++;
   }
   if(V65.sconce){
     const sm={p:M_.wMetal,s:UVS}, SM={t:sm,w:sm,b:sm}; let ns=0;

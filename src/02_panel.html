@@ -31,6 +31,7 @@
         <button class="gen" id="gen">Сгенерировать карту</button>
         <button class="gen alt" id="reroll">↻ Перекатить только укрытия</button>
         <button class="gen alt" id="walk" title="Открыть сгенерированную карту от первого лица. Движение — WASD, обзор — мышью.">🚶 Пройтись по карте</button>
+        <button class="gen alt" id="routeOpen">Маршруты и первый контакт</button>
         <button class="gen" id="vmap" style="margin-top:9px" title="Целая карта сразу для Hammer, без импорта .vmf. Рядом скачивается радар для игры.">⬇ Скачать .vmap</button>
         <button class="gen alt" id="vmf" title="Старый способ: .vmf, который Hammer переводит при импорте. Рядом скачивается радар.">⬇ Скачать .vmf (старый способ)</button>
         <div class="nomer">
@@ -148,7 +149,8 @@
       </div>
 
       <div class="card readout">
-        <h2>Баланс</h2>
+        <h2>Баланс подбора</h2>
+        <button class="mini" id="routeBalance">Время по геометрии карты ↗</button>
         <div id="sites"></div>
         <div class="meta" id="meta"></div>
         <div class="meta" id="audit"></div>
@@ -162,4 +164,35 @@
   </div>
 </div>
 
+<dialog id="routeDialog" aria-labelledby="routeTitle">
+  <header class="route-header"><div><h2 id="routeTitle">Маршруты и первый контакт</h2><code id="routeNumber"></code></div>
+    <button class="mini" id="routeClose" autofocus>Закрыть</button></header>
+  <p id="routeStatus" role="status"></p>
+  <div id="routeResult" hidden>
+    <div class="route-layout">
+      <section class="route-plot">
+        <label>Высота пола <select id="routeLevel"></select></label>
+        <canvas id="routePlan" width="760" height="760" aria-label="План доступных поверхностей, выбранных маршрутов и позиций первого контакта"></canvas>
+        <label class="route-overlay"><input type="checkbox" id="routeAllSpots">Все места первого контакта на плане</label>
+        <p><b class="route-t">● T</b> · <b class="route-ct">● CT</b> · пунктиром показаны обходы · жёлтым выделена линия взгляда</p>
+      </section>
+      <section class="route-data">
+        <h3>Подход к пленту</h3>
+        <table><thead><tr><th>Плент</th><th>T, с</th><th>CT, с</th><th>Раньше</th></tr></thead><tbody id="routeTimes"></tbody></table>
+        <h3>Пара маршрутов</h3>
+        <label class="route-t">T <select id="routeT"></select></label>
+        <label class="route-ct">CT <select id="routeCT"></select></label>
+        <p id="routeHit"></p>
+        <label>Места первого контакта <select id="routeSpot"></select></label>
+        <p id="routeCounts"></p>
+        <details><summary>Как считалось время</summary>
+          <p>Обе стороны стартуют одновременно. Выбирается доступный спавн и первая точка внутри зоны закладки. Основной путь имеет минимальное время на сетке. Для обходов ищутся траектории, расходящиеся хотя бы на 72 юнита.</p>
+          <p>Игрок стоит в полный рост (32 × 72 юнита), движется по ровному полу со скоростью 250 юн/с. Подъём, ступени, лестница, прыжок и спуск имеют свою стоимость. Шаг сетки 32 юнита может пропустить узкие проходы. В модели предусмотрены обычный прыжок и спуск до 192 юнитов.</p>
+          <p>После прихода на плент игрок ждёт. Каждые 0,15 с проверяется открытый отрезок между глазами на высоте 64 юнита. Угол взгляда, тактика и действия игроков в бою неизвестны. Число пар показывает повторяемость позиции среди выбранных путей. Вероятность боя потребовала бы данных матчей.</p>
+          <p id="routeMovement"></p>
+        </details>
+      </section>
+    </div>
+  </div>
+</dialog>
 <script>

@@ -407,6 +407,11 @@ const ПРОГУЛКА = (function(){
   }
   function качество(){ const к = КАЧЕСТВО[настр.качество]; масштаб(к ? к : Math.min(1, devicePixelRatio || 1)); st.кадры = []; }
 
+  function сценаКарты(){
+    useCur();
+    return ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
+  }
+
   async function открыть(){
     if(st || !cur) return;
     const кн = document.getElementById('walk'); const было = кн.textContent; кн.textContent = 'загружаю…'; кн.disabled = true;
@@ -414,8 +419,7 @@ const ПРОГУЛКА = (function(){
     try{ await грузитьThree(); }
     catch(e){ кн.textContent = было; кн.disabled = false; alert(ПАЛИТРА_CS2.режим ? 'Не удалось прочитать локальный three.min.js.' : 'Прогулке нужен интернет: three.js берётся с cdnjs.cloudflare.com.'); return; }
     try{ база = await ПАЛИТРА_CS2.загрузить(); }catch(e){ ошибка = e.message; }
-    useCur();
-    const scene = ВЫГРУЗКА_VMAP.vmfToScene(buildVMF(cur), ВЫГРУЗКА_VMAP.ТОЧКИ);
+    const scene = сценаКарты();
     кн.textContent = было; кн.disabled = false;
     const путьВхода = cur.yarusy?.paths.lower;
     const o = разметка(путьВхода), canvas = o.querySelector('.pg-3d');
@@ -621,7 +625,7 @@ const ПРОГУЛКА = (function(){
 
   document.getElementById('walk').onclick = открыть;
   /* для приборов: держать клавиши сек секунд без мыши и экрана */
-  return { открыть, закрыть, прыгнутьК: i => прыгнутьК(i), полПод: (x, y) => полПод(x, y),
+  return { открыть, закрыть, сценаКарты, грани, габарит, прыгнутьК: i => прыгнутьК(i), полПод: (x, y) => полПод(x, y),
     поставить: P => поставить(P),
     тест: (клав, сек, рыск) => { if(!st) return null; if(рыск !== undefined) st.рыск = рыск; st.клав = клав || {};
       for(let t = 0; t < сек; t += 1/60) шаг(1/60); st.клав = {}; рисовать(true);
